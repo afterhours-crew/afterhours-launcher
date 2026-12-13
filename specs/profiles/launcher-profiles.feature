@@ -168,10 +168,10 @@ Feature: Local launcher profiles
     When a game reads the active identity in its window or its native module
     Then it receives the active profile's ID, name, preset and optional custom picture
     And a saved rename keeps the same ID and is visible on the next read
-    When Need for Speed sets up a driver with no saved name or avatar
-    Then it suggests the profile name within 16 UTF-16 units and 32 UTF-8 bytes and the profile's preset
-    And the driver's saved name and preset take precedence when present
-    And starting a previously created career keeps its saved account identity
+    When Need for Speed sets up or starts the local game
+    Then the driver uses the current name within 16 UTF-16 units and 32 UTF-8 bytes
+    And setup requires no separate driver name or picture
+    And subsequent edits keep the original career ID
 
   # Evidence [CONSTRUCTED]: src-tauri/src/profiles.rs locks the registry and checks the
   # previous revision before writing it. The caller displays a conflicting-write error.
@@ -193,9 +193,9 @@ Feature: Local launcher profiles
     Then the game can read the selected driver's square PNG from this profile's game directory
     When the player replaces the profile picture
     Then the next local play uses the replacement
-    When the player chooses a driver colour or removes the custom picture
-    Then the launcher shows the driver's preset and the next local play clears the exported picture
-    And this choice leaves other profiles' pictures and the driver's career intact
+    When the player removes the custom picture from their launcher profile
+    Then the launcher shows their preset and the next local play clears the exported picture
+    And other profiles and earned progress are preserved
 
   # Evidence [CONSTRUCTED]: Owner's game-specific profile request. GameModule.profileLinks supplies destinations.
   @GUI-PRO-016
@@ -212,9 +212,9 @@ Feature: Local launcher profiles
     Given the active profile has a local career and its game supports file management
     When the player opens the save folder or saves a copy to a chosen folder
     Then the game opens the career's containing folder or reports the separate saved copy
-    When the player chooses Delete saved data
-    Then a confirmation names the game and career and Cancel keeps the save
-    When the player confirms deletion
-    Then the game deletes the selected career and refreshes its profile
+    When the player chooses Reset progress
+    Then a confirmation names the profile and game and Cancel keeps the save
+    When the player confirms Reset
+    Then the game resets this career and reports the location of its recovery copy
     And other careers, saved copies and the launcher identity remain available
     And a remote driver's entry offers its profile link without local file operations

@@ -101,13 +101,13 @@ export interface GameUpdates {
 export interface GameSaveData {
   id: string;
   name: string;
-  /** Why copying and deleting are unavailable, when applicable. */
   readOnly: string | null;
   openFolder(): Promise<void>;
   saveCopy(): Promise<string | null>;
-  deleteSave(): Promise<void>;
-  /** Extra consequences the game knows, shown before the player confirms deletion. */
-  deleteNote: string;
+  /** Returns the recovery copy, or null if the player cancelled. */
+  chooseCopy(): Promise<string | null>;
+  restoreCopy(source: string): Promise<string | null>;
+  resetProgress(): Promise<string | null>;
 }
 
 export interface GameModule {

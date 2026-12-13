@@ -16,7 +16,10 @@ export type Capability =
   | "story-preview"
   | "story-restart"
   | "map-feed"
-  | "api";
+  | "api"
+  | "mod-packs"
+  | "save-data"
+  | "profile-saves";
 
 /**
  * `version --json`.

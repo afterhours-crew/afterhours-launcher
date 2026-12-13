@@ -68,3 +68,9 @@ A run rotates its current segment before the next write after reaching 256 KiB a
 ## Conformance
 
 A new adapter must exercise its success and refusal paths, including any delayed evidence its protocol can produce. The journal tests cover concurrent runs, interruption recovery, schema filtering, scoped reports, rotation and a torn final line. The launch adapter tests cover stale session events, deadlines, unknown profiles and a known mismatch. An end-to-end game or installer test is a separate check of the underlying program's behavior.
+
+## Selected NFS session export
+
+From **Logs → Sessions**, select a run by time, profile and server build, then choose **Export this session**. Its ZIP contains a session manifest, a file summary and redacted timelines for that run's server stderr, retained numbered segments, warning log and game stdout/stderr where available. Timelines retain recognised event classes and numeric counts. A historical run can have an unknown game outcome even when the server stopped successfully.
+
+The manifest includes a Windows faulting module and offset only when a local Application Error event matches the observed executable, PID, creation time, exit window and exception. Memory dumps are a separate per-export choice and may contain personal data. Other sessions, API connection records, save files, credentials and process arguments are outside the export list. The summary identifies missing or oversized files.

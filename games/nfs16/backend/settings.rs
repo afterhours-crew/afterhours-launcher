@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What this game remembers between runs: where the game is, where the
-//! data directory is, the driver name and which server version last ran.
+//! data directory is, which server version last ran.
 //! Its slice of the launcher's settings file (`games.nfs16`, kept by
 //! `crate::settings`); a file from before games had modules held these at
 //! its top, and is read as such. A missing or damaged slice yields defaults.
@@ -21,12 +21,6 @@ pub struct Settings {
     /// Data directory; `None` means the server's own default
     /// (`%LOCALAPPDATA%\Afterhours2015` on Windows).
     pub data_dir: Option<PathBuf>,
-    /// Display name for the first account.
-    pub player_name: Option<String>,
-    /// Avatar color name from the design system's six, shown in the header.
-    pub avatar: Option<String>,
-    /// Prefer the game-specific colour when the launcher profile has a custom picture.
-    pub use_driver_color: bool,
     /// The first-run wizard has been completed once.
     pub first_run_done: bool,
     /// An earlier launcher's opt-in to Discord presence, kept here; read
@@ -294,6 +288,11 @@ pub fn save_settings(
         &app,
         to_store(settings, &current, &state.game_folder(&current)),
     )?;
+    if current.data_dir != stored.data_dir {
+        // Adopt an existing 0.6.3 career before allowing a folder change.
+        super::profile::save_target(&app, &current, false)?;
+        super::profile::save_target(&app, &stored, false)?;
+    }
     write(&app, &stored)?;
     *current = stored;
     let saved = effective(&current, &state.game_folder(&current));
@@ -438,9 +437,7 @@ mod tests {
         let settings = Settings {
             game_dir: Some(PathBuf::from("F:\\EA Games\\Need for Speed")),
             data_dir: None,
-            player_name: Some("Driver_01".into()),
-            avatar: Some("style".into()),
-            use_driver_color: true,
+
             first_run_done: true,
             discord_presence: false,
             last_server_tag: Some("v0.3.0".into()),
@@ -491,7 +488,7 @@ mod tests {
         let launcher = Path::new("G:/Need for Speed");
         let stored = Settings {
             game_dir: Some(PathBuf::from("F:/EA Games/Need for Speed")),
-            player_name: Some("Driver".into()),
+
             ..Settings::default()
         };
         let nfs16 = launcher.join(super::super::detect::GAME_EXECUTABLE);
@@ -509,7 +506,7 @@ mod tests {
         // In use: the launcher's folder, whatever is saved.
         let used = effective(&stored, &in_game);
         assert_eq!(used.game_dir.as_deref(), Some(launcher));
-        assert_eq!(used.player_name, stored.player_name);
+        assert_eq!(used.first_run_done, stored.first_run_done);
         // Elsewhere: the saved folder.
         assert_eq!(effective(&stored, &elsewhere), stored);
 
@@ -517,19 +514,25 @@ mod tests {
         // launcher is in a game folder, and takes everything else.
         let incoming = Settings {
             game_dir: Some(launcher.to_path_buf()),
-            player_name: Some("Nova".into()),
+
+            first_run_done: true,
             ..stored.clone()
         };
         let saved = to_store(incoming.clone(), &stored, &in_game);
         assert_eq!(saved.game_dir, stored.game_dir);
-        assert_eq!(saved.player_name.as_deref(), Some("Nova"));
+        assert!(saved.first_run_done);
         assert_eq!(to_store(incoming.clone(), &stored, &elsewhere), incoming);
     }
 
     #[test]
     fn partial_files_fill_in_defaults() {
         let parsed: Settings = serde_json::from_str(r#"{"player_name":"Nova"}"#).unwrap();
-        assert_eq!(parsed.player_name.as_deref(), Some("Nova"));
+        assert!(
+            serde_json::to_value(&parsed)
+                .unwrap()
+                .get("player_name")
+                .is_none()
+        );
         assert!(!parsed.first_run_done && parsed.game_dir.is_none());
     }
 }

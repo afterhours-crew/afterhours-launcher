@@ -52,18 +52,9 @@ export type CliResult =
   { kind: "ok"; value: unknown } | { kind: "error"; exit: number; message: string };
 
 /** NFS setup defaults resolved by the game's backend from its settings and the launcher profile. */
-export interface DriverDefaults {
-  name: string;
-  avatar: string;
-  image?: string;
-}
-
 export interface Settings {
   game_dir: string | null;
   data_dir: string | null;
-  player_name: string | null;
-  avatar: string | null;
-  use_driver_color: boolean;
   first_run_done: boolean;
   last_server_tag: string | null;
   /** Your server on another PC on your network; `null` is this PC's own. */
@@ -213,9 +204,6 @@ export function emptySettings(): Settings {
   return {
     game_dir: null,
     data_dir: null,
-    player_name: null,
-    avatar: null,
-    use_driver_color: false,
     first_run_done: false,
     last_server_tag: null,
     server: null,

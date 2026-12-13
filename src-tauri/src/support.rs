@@ -59,6 +59,38 @@ fn directory(app: &AppHandle) -> Result<PathBuf, String> {
 }
 
 fn archive(dir: &Path, report: Evidence, sessions: usize) -> Result<Saved, String> {
+    write_archive(dir, report, sessions, "Afterhours-support")
+}
+
+/// Archive the evidence supplied for exactly one selected session. The caller
+/// chooses the destination and the shell owns filesystem-safe archive names.
+pub(crate) fn selected_archive(
+    dir: &Path,
+    label: &str,
+    report: Evidence,
+) -> Result<PathBuf, String> {
+    let mut safe = String::new();
+    for c in label.chars() {
+        let c = if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
+            c
+        } else {
+            '-'
+        };
+        if safe.len() + c.len_utf8() > 190 {
+            break;
+        }
+        safe.push(c);
+    }
+    let saved = write_archive(dir, report, 1, &format!("Afterhours-{safe}"))?;
+    Ok(dir.join(saved.name))
+}
+
+fn write_archive(
+    dir: &Path,
+    report: Evidence,
+    sessions: usize,
+    prefix: &str,
+) -> Result<Saved, String> {
     let write = || -> Result<Saved, Box<dyn std::error::Error>> {
         std::fs::create_dir_all(dir)?;
         let temp = tempfile::NamedTempFile::new_in(dir)?;
@@ -88,10 +120,7 @@ fn archive(dir: &Path, report: Evidence, sessions: usize) -> Result<Saved, Strin
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy();
-        let name = format!(
-            "Afterhours-support-{stamp}-{}.zip",
-            suffix.trim_start_matches(".tmp")
-        );
+        let name = format!("{prefix}-{stamp}-{}.zip", suffix.trim_start_matches(".tmp"));
         temp.persist_noclobber(dir.join(&name))?;
         Ok(Saved {
             name,

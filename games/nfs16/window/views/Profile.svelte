@@ -30,7 +30,7 @@
     { id: "cars", label: "Cars", disabled: !ready },
     { id: "story", label: "Story" },
     { id: "save-data", label: "Save Data", disabled: !ready },
-    { id: "edit-driver", label: "Edit Driver" },
+    { id: "edit-driver", label: "Launcher profile" },
   ]);
 
   $effect(() => {
@@ -52,7 +52,7 @@
     {#key section}
       <div class="ps-enter">
         {#if section === "edit-driver"}
-          <EditDriver {profile} {ready} />
+          <EditDriver />
         {:else if section === "story"}
           <Story />
         {:else if !ready}
@@ -60,8 +60,8 @@
             >Coming in a future update: your driver, cars and save data, read from your save.</Notice
           >
           <Row
-            label="Edit Driver"
-            description="You can already pick your picture."
+            label="Launcher profile"
+            description="Open the profile for this driver."
             chevron
             onclick={() => go("profile", "edit-driver")}
           />

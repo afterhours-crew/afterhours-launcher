@@ -111,7 +111,37 @@ fn read_record<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T, String> {
 
 /// The directory of a session.
 pub fn session_dir(data: &Path, id: &str) -> PathBuf {
-    data.join("artifacts").join("launcher").join(id)
+    let root = data.join("artifacts/launcher");
+    let legacy = root.join(id);
+    if legacy.exists() || !is_id(id) {
+        return legacy;
+    }
+    if let Ok(builds) = std::fs::read_dir(&root) {
+        for build in builds.take(1024).flatten() {
+            if !build.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let name = build.file_name();
+            let name = name.to_string_lossy();
+            if !name.starts_with('v') && !name.starts_with("dev-") {
+                continue;
+            }
+            if let Ok(runs) = std::fs::read_dir(build.path()) {
+                for run in runs.take(1024).flatten() {
+                    let name = run.file_name();
+                    if name
+                        .to_str()
+                        .and_then(|n| n.split_once('-'))
+                        .is_some_and(|(stamp, tail)| stamp.len() == 16 && tail == id)
+                        && run.file_type().is_ok_and(|t| t.is_dir())
+                    {
+                        return run.path();
+                    }
+                }
+            }
+        }
+    }
+    legacy
 }
 
 /// Read `current-session.json` and that session's `status.json`.
@@ -376,32 +406,46 @@ pub async fn open_folder(state: State<'_, super::AppState>, which: String) -> Re
 pub enum SaveAction {
     Open,
     Copy,
-    Delete,
+    Reset,
+    Restore,
 }
 
 /// The window identifies the save it displayed. The game CLI owns the account
 /// selection, writer lease, verified SQLite backup and confirmed deletion.
 #[tauri::command]
 pub async fn manage_save(
+    app: tauri::AppHandle,
     state: State<'_, super::AppState>,
     action: SaveAction,
     account_id: String,
     save_file: PathBuf,
+    generation: u64,
     destination: Option<PathBuf>,
 ) -> Result<Option<String>, String> {
     let settings = state.settings();
+    if super::profile::saved_account(&app, &settings)? != account_id {
+        return Err("The displayed career changed. Open the profile again.".into());
+    }
     let accounts = displayed_save_folder(&settings, &account_id, &save_file)?;
     let exe = super::server::current()?.path;
     let mut args = super::cli::global_args(&settings);
     if matches!(action, SaveAction::Open) {
-        args.push("profile".into());
+        let flag = if super::server::info()
+            .capabilities
+            .is_some_and(|c| c.iter().any(|s| s == "profile-saves"))
+        {
+            "--assigned-account"
+        } else {
+            "--account-id"
+        };
+        args.extend(["profile".into(), flag.into(), account_id.clone()]);
         crate::folders::open(super::ID, "saved career", move || {
             let value = save_result(super::cli::run_json(
                 &exe,
                 &args,
                 super::reads::READ_TIMEOUT,
             )?)?;
-            if value["account_id"].as_str() != Some(&account_id) || value["active"] != true {
+            if value["account_id"].as_str() != Some(&account_id) {
                 return Err("The active driver changed. Reopen the profile.".into());
             }
             Ok(accounts)
@@ -414,7 +458,18 @@ pub async fn manage_save(
         "--account-id".into(),
         account_id.clone(),
     ]);
-    let copied = matches!(action, SaveAction::Copy);
+    if let Some(owner) = state
+        .session
+        .lock()
+        .map_err(|_| "Session state unavailable.")?
+        .as_mut()
+        .and_then(|s| s.owner_pid())
+    {
+        args.extend(["--idle-owner".into(), owner.to_string()]);
+    }
+    if matches!(action, SaveAction::Reset | SaveAction::Restore) {
+        args.extend(["--expected-generation".into(), generation.to_string()]);
+    }
     match (action, destination) {
         (SaveAction::Copy, Some(folder)) if folder.is_absolute() => {
             args.push("--copy-to".into());
@@ -425,7 +480,14 @@ pub async fn manage_save(
                     .to_owned(),
             );
         }
-        (SaveAction::Delete, None) => args.push("--delete".into()),
+        (SaveAction::Reset, None) => args.push("--reset".into()),
+        (SaveAction::Restore, Some(folder)) if folder.is_absolute() => args.extend([
+            "--restore-from".into(),
+            folder
+                .to_str()
+                .ok_or("Choose a local save copy.")?
+                .to_owned(),
+        ]),
         _ => return Err("Choose a destination for the save copy.".into()),
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -437,9 +499,8 @@ pub async fn manage_save(
         if value["version"] != 1 || value["account_id"].as_str() != Some(&account_id) {
             return Err("The server returned a different save.".into());
         }
-        match (copied, &value["copy"]) {
-            (true, serde_json::Value::String(path)) => Ok(Some(path.clone())),
-            (false, serde_json::Value::Null) => Ok(None),
+        match &value["copy"] {
+            serde_json::Value::String(path) => Ok(Some(path.clone())),
             _ => Err("The server did not report the save operation.".into()),
         }
     })

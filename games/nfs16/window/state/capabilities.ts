@@ -17,6 +17,7 @@ import type { ServerInfo } from "../api/types";
  * mod pack) newest.
  */
 export type Capability =
+  | "profile-saves"
   | "save-data"
   | "profile"
   | "story"
