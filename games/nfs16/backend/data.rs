@@ -46,9 +46,9 @@ pub fn default_data_dir() -> Option<PathBuf> {
     }
 }
 
-/// The data directory in use: the chosen one, else the server's default.
+/// The local directory supplied by launcher profile services.
 pub fn data_dir(settings: &Settings) -> Option<PathBuf> {
-    settings.data_dir.clone().or_else(default_data_dir)
+    settings.data_dir.clone()
 }
 
 /// States in which a session can still change (the server's `is_live`).
@@ -423,7 +423,7 @@ pub async fn manage_save(
     destination: Option<PathBuf>,
 ) -> Result<Option<String>, String> {
     let settings = state.settings();
-    if super::profile::saved_account(&app, &settings)? != account_id {
+    if super::profile::saved_account(&app)? != account_id {
         return Err("The displayed career changed. Open the profile again.".into());
     }
     let accounts = displayed_save_folder(&settings, &account_id, &save_file)?;

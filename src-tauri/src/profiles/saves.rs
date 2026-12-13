@@ -27,13 +27,15 @@ struct Assignment {
 pub fn resolve(
     app: &AppHandle,
     game: &'static str,
-    directory: &Path,
     provision: bool,
-    inspect: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
+    inspect: impl FnOnce(&Path, Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Option<SaveTarget>, String> {
     let identity = active(app)?.ok_or("Choose a launcher profile first.")?;
     let registry = session(app)?.path.with_file_name("game-saves.json");
-    resolve_at(&registry, identity.id, game, directory, provision, inspect)
+    let directory = super::for_game(app, game)?.data_directory;
+    resolve_at(&registry, identity.id, game, &directory, provision, |id| {
+        inspect(&directory, id)
+    })
 }
 
 fn resolved_path(path: &Path) -> Result<PathBuf, String> {
@@ -47,6 +49,76 @@ fn resolved_path(path: &Path) -> Result<PathBuf, String> {
     }
 }
 
+/// Convert the 0.6.4 registry in staging, including inactive profiles.
+pub(crate) fn import(
+    stage: &Path,
+    homes: &[PathBuf],
+    identifier: &str,
+    games: &[&dyn crate::home::GameStorageAdapter],
+) -> Result<(), String> {
+    use crate::home::LegacyProfile;
+    let registry = stage.join("game-saves.json");
+    let mut entries: Vec<Assignment> = match fs::read(&registry) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
+        Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut ids = std::collections::BTreeSet::from([1]);
+    ids.extend(
+        super::Profiles::read(&stage.join("profiles.json"))?
+            .people
+            .iter()
+            .map(|p| p.id),
+    );
+    ids.extend(entries.iter().map(|e| e.profile));
+    let profiles = stage.join("profiles");
+    if profiles.is_dir() {
+        for entry in fs::read_dir(profiles).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if let Some(id) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            {
+                ids.insert(id);
+            }
+        }
+    }
+    for id in ids {
+        let settings = super::profile_root(stage, id).join("settings.json");
+        for adapter in games {
+            let assigned = entries
+                .iter_mut()
+                .find(|e| e.profile == id && e.game == adapter.id());
+            let destination = super::game_data(stage, id, adapter.id());
+            adapter.import(
+                &LegacyProfile {
+                    id,
+                    identifier,
+                    homes,
+                    settings: &settings,
+                    assigned: assigned.as_ref().map(|a| &a.target),
+                },
+                &destination,
+            )?;
+            if let Some(assignment) = assigned {
+                assignment.target.directory = destination
+                    .strip_prefix(stage)
+                    .map_err(|e| e.to_string())?
+                    .to_owned();
+            }
+        }
+    }
+    if !entries.is_empty() {
+        fs::write(
+            registry,
+            serde_json::to_vec(&entries).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn resolve_at(
     file: &Path,
     profile: u32,
@@ -56,6 +128,11 @@ fn resolve_at(
     inspect: impl FnOnce(Option<&str>) -> Result<Option<String>, String>,
 ) -> Result<Option<SaveTarget>, String> {
     let directory = resolved_path(directory)?;
+    let home = resolved_path(file.parent().ok_or("Missing registry folder.")?)?;
+    let relative = directory
+        .strip_prefix(&home)
+        .map_err(|_| "The save folder must be inside this launcher.")?
+        .to_owned();
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -71,12 +148,12 @@ fn resolve_at(
     let assigned = entries
         .iter()
         .find(|e| e.profile == profile && e.game == game);
-    if assigned.is_some_and(|e| e.target.directory != directory) {
+    if assigned.is_some_and(|e| e.target.directory != relative) {
         return Err("The assigned save is in another folder. Open its original location.".into());
     }
     if entries
         .iter()
-        .any(|e| e.target.directory == directory && (e.profile != profile || e.game != game))
+        .any(|e| e.target.directory == relative && (e.profile != profile || e.game != game))
     {
         return Err("This save folder belongs to another profile or game.".into());
     }
@@ -91,7 +168,10 @@ fn resolve_at(
             );
         }
         if target.initialized || observed.is_none() {
-            return Ok(Some(target.clone()));
+            return Ok(Some(SaveTarget {
+                directory,
+                ..target.clone()
+            }));
         }
     } else if observed.is_none() && !provision {
         return Ok(None);
@@ -121,7 +201,10 @@ fn resolve_at(
     entries.push(Assignment {
         profile,
         game: game.to_owned(),
-        target: target.clone(),
+        target: SaveTarget {
+            directory: relative,
+            ..target.clone()
+        },
     });
     let mut temp =
         tempfile::NamedTempFile::new_in(file.parent().ok_or("Missing registry folder.")?)
@@ -137,6 +220,36 @@ fn resolve_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Spec: GUI-DIR-004
+    #[test]
+    fn a_relocated_registry_resolves_the_same_id_in_its_new_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("old");
+        fs::create_dir(&old).unwrap();
+        let lookup = |home: &Path| {
+            resolve_at(
+                &home.join("game-saves.json"),
+                3,
+                "racing",
+                &super::super::game_data(home, 3, "racing"),
+                true,
+                |_| Ok(Some("driver".into())),
+            )
+            .unwrap()
+            .unwrap()
+        };
+        let first = lookup(&old);
+        let moved = tmp.path().join("moved");
+        fs::rename(old, &moved).unwrap();
+        let next = lookup(&moved);
+        assert_eq!(next.id, first.id);
+        assert_eq!(
+            next.directory,
+            super::super::game_data(&moved.canonicalize().unwrap(), 3, "racing")
+        );
+        assert_ne!(next.directory, first.directory);
+    }
+
     // Spec: GUI-SAV-001
     #[test]
     fn legacy_adoption_and_new_assignments_are_scoped_by_game_and_profile() {

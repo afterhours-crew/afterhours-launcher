@@ -45,21 +45,6 @@
   let saveError = $state<string | null>(null);
   let typing = $state(false);
 
-  // A launcher copied into the game folder uses that folder: the find step
-  // is skipped and the file check runs at once. The folder is only read.
-  let inFolder = $derived(session.info?.game_in_launcher_folder ?? null);
-  let skippedGame = $state(false);
-  $effect(() => {
-    const folder = inFolder;
-    if (!folder || skippedGame || step !== FIND) return;
-    skippedGame = true;
-    untrack(() => {
-      gameDir = folder;
-      step = CHECK;
-      void runCheck();
-    });
-  });
-
   // The components: the launcher installs them (GUI-CMP-012); the step
   // passes by itself once they are, or once a server can run anyway.
   let componentsDone = $state(false);
@@ -137,7 +122,7 @@
     }
   }
 
-  let canGoBack = $derived(step > FIND && step < READY && !(step === CHECK && inFolder !== null));
+  let canGoBack = $derived(step > FIND && step < READY);
 
   let canNext = $derived(
     step === SERVER
@@ -239,7 +224,7 @@
             {:else}
               <Row
                 label="Browse for the Game Folder"
-                description="The folder with NFS16.exe. A launcher copied into the game folder uses that install by itself. Nothing in it is changed."
+                description="The folder with NFS16.exe. Nothing in it is changed."
                 chevron
                 onclick={browseGame}
               />
@@ -250,9 +235,6 @@
               />
             {/if}
           {:else if step === CHECK}
-            {#if inFolder}
-              <InfoRow label="Using the Game in This Folder" value={inFolder} mono stack />
-            {/if}
             {#if checking}
               <Notice>Checking the game files…</Notice>
               <div class="bar"><div class="fill indeterminate"></div></div>

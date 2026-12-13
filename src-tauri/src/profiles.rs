@@ -111,14 +111,22 @@ fn session(app: &AppHandle) -> Result<&Session, String> {
     Ok(app.state::<Session>().inner())
 }
 
+pub(crate) fn profile_root(home: &Path, id: u32) -> PathBuf {
+    if id == 1 {
+        home.to_owned()
+    } else {
+        home.join("profiles").join(id.to_string())
+    }
+}
+
+pub(crate) fn game_data(home: &Path, id: u32, game: &str) -> PathBuf {
+    profile_root(home, id).join("games").join(game).join("data")
+}
+
 impl Session {
     fn open(path: PathBuf, id: u32, identifier: &str) -> Self {
         let home = path.parent().expect("profiles manifest has a parent");
-        let root = if id == 1 {
-            home.to_owned()
-        } else {
-            home.join("profiles").join(id.to_string())
-        };
+        let root = profile_root(home, id);
         let game_store = (id != 1).then(|| Store::open(root.join("settings.json"), identifier));
         Self {
             path,
@@ -132,6 +140,7 @@ impl Session {
         GameProfile {
             game: id,
             directory: self.root.join("games").join(id),
+            data_directory: game_data(self.path.parent().unwrap(), self.id, id),
             inherits_installation: self.id == 1,
             store: self.game_store.as_ref().unwrap_or(store),
         }
@@ -174,6 +183,8 @@ pub struct GameProfile<'a> {
     store: &'a Store,
     /// For saves, logs and other local files owned by this profile and game.
     pub directory: PathBuf,
+    /// Persistent local data supplied to the game on every launch.
+    pub data_directory: PathBuf,
     /// Only the first profile may migrate settings or saves from before profiles existed.
     pub inherits_installation: bool,
 }

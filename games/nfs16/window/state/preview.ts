@@ -38,11 +38,7 @@ export async function sampleInfo(): Promise<GameInfo> {
       capabilities,
       error: null,
     },
-    data_dir: "C:\\Users\\Driver\\AppData\\Local\\Afterhours2015",
-    // `?sample&portable`: a launcher copied into the game folder.
-    game_in_launcher_folder: new URLSearchParams(window.location.search).has("portable")
-      ? "C:\\Games\\Need for Speed"
-      : null,
+    data_dir: "C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data",
   };
 }
 

@@ -1,6 +1,6 @@
 //! Local, one-press support reports. Game providers list candidates once.
 //! Expensive file reads are deferred until the shell has selected the newest three.
-use crate::{diagnostics, folders, home};
+use crate::{diagnostics, folders};
 use futures_util::{
     FutureExt,
     future::{BoxFuture, join_all},
@@ -53,8 +53,10 @@ fn newest(mut sessions: Vec<Session>) -> Vec<Session> {
 }
 
 fn directory(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(home::dir(app.config())
-        .ok_or("Launcher folder is unavailable.")?
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| e.to_string())?
         .join("support-reports"))
 }
 

@@ -22,6 +22,7 @@ specs/profiles/launcher-profiles.feature onboarding, identity, library and save 
 specs/profiles/game-saves.feature      per-game identity, binding, Reset and Restore (GUI-SAV)
 specs/sessions/play-history.feature      selected session history and export (GUI-RUN)
 specs/story/prologue.feature             read-only NFS prologue progress and navigation (GUI-STY)
+specs/storage/launcher-directory.feature self-contained storage and migration (GUI-DIR)
 specs/components/game-components.feature a game's components (GUI-CMP)
 ```
 

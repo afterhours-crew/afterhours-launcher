@@ -47,7 +47,7 @@ pub fn run() {
     if presence::entry() || games::entry() {
         return;
     }
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     let startup = startup::Startup::new(
         &context.config().identifier,
         context
@@ -59,18 +59,13 @@ pub fn run() {
             .collect(),
     );
     startup.install_hook();
-    // Before anything opens a file: what an earlier launcher kept in its
-    // two folders moves into the one folder.
-    if let Some(home) = home::dir(context.config()) {
-        diagnostics::init(&home);
-        for old in home::earlier(&context.config().identifier) {
-            for problem in home::move_in(&home, &old) {
-                eprintln!("Afterhours: not moved into {}: {problem}", home.display());
-            }
-        }
-    } else {
-        diagnostics::write_error("Launcher data directory unavailable");
-    }
+    startup.stage("preparing portable launcher data");
+    let home = home::prepare(context.config()).unwrap_or_else(|e| panic!("{e}"));
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Root(home.clone()),
+    );
+    startup.paths(Ok(home.clone()), Ok(home.clone()));
+    diagnostics::init(&home);
     let setup_startup = startup.clone();
     let builder = tauri::Builder::default()
         .manage(support::Providers::default())

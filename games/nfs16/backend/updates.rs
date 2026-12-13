@@ -121,29 +121,17 @@ pub async fn backup_saves(
 pub struct GameInfo {
     pub server: server::ServerInfo,
     pub data_dir: Option<PathBuf>,
-    /// The launcher's own folder when it holds the game: it is then the game
-    /// folder, and the game's setup does not offer another.
-    pub game_in_launcher_folder: Option<PathBuf>,
 }
 
 #[tauri::command]
 pub async fn info(app: AppHandle) -> Result<GameInfo, String> {
     let state = app.state::<super::AppState>();
     let settings = state.settings();
-    let stored = state.settings.lock().map(|s| s.clone()).unwrap_or_default();
-    let folder = state.game_folder(&stored);
-    let game_in_launcher_folder = (folder.source == super::detect::GameSource::LauncherFolder)
-        .then_some(folder.path)
-        .flatten();
     let (server, data_dir) =
         tauri::async_runtime::spawn_blocking(move || (server::info(), data::data_dir(&settings)))
             .await
             .map_err(|e| e.to_string())?;
-    Ok(GameInfo {
-        server,
-        data_dir,
-        game_in_launcher_folder,
-    })
+    Ok(GameInfo { server, data_dir })
 }
 
 #[cfg(test)]

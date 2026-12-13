@@ -261,6 +261,7 @@ fn chosen(store: &Path) -> Option<ActiveTag> {
 
 /// Release `tag` as it lies in the store, if it is there and intact.
 fn intact(component: &Component, store: &Path, tag: &str) -> Option<Active> {
+    version(tag)?;
     let dir = tag_dir(store, tag);
     let installed: Installed =
         serde_json::from_slice(&std::fs::read(dir.join(INSTALLED)).ok()?).ok()?;

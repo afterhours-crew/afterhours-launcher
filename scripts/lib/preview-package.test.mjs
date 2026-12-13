@@ -94,7 +94,7 @@ describe("explicit preview package", () => {
     const config = JSON.parse(readFileSync(resolve(root, "packaging/prologue-preview.json")));
     expect(marker).toContain("Afterhours2015Launcher.exe");
     expect(marker).toContain("Afterhours2015Server.exe");
-    expect(marker).toContain(`%LOCALAPPDATA%\\${config.identifier}\\server`);
+    expect(marker).toContain("AfterhoursData beside the launcher");
     expect(marker).toContain("automatic updates disabled");
     expect(config.plugins.updater.endpoints).toEqual([]);
   });

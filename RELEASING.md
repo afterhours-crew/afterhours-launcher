@@ -287,8 +287,8 @@ refuse it, and older servers refuse upgraded saves.
 
 A tester who must go back restores by hand: close the launcher, reinstall the
 older installer, then copy the contents of
-`%LOCALAPPDATA%\Afterhours2015\backups\<time>-<old>-to-<new>\` back into
-`%LOCALAPPDATA%\Afterhours2015\`.
+`backups\<time>-<old>-to-<new>\` inside the affected profile’s game data folder back into
+that same game data folder (Profile → Games → Open save folder).
 
 ## Not verified yet
 

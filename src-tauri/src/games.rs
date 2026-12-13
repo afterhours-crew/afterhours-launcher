@@ -4,6 +4,11 @@
 #[path = "../../games/nfs16/backend/mod.rs"]
 pub mod nfs16;
 
+/// Per-game adapters for importing an older installation.
+pub(crate) fn storage_adapters() -> &'static [&'static dyn crate::home::GameStorageAdapter] {
+    &[&nfs16::Storage]
+}
+
 /// Add each game's backend plugin to the application.
 pub fn plugins(mut builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
     builder = builder.plugin(nfs16::plugin());

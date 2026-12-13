@@ -228,7 +228,7 @@ installed launchers                       Ask me (default) · Install automatica
    window, so the launcher asks the bundled server (`status --json`) whether
    a session is live. If it cannot answer, it reads `current-session.json`
    and that session's `status.json` in the data folder
-   (`%LOCALAPPDATA%\Afterhours2015` by default) and waits while they record a
+   (in the active profile’s game data directory) and waits while they record a
    live state whose lock is still held. The banner says why the update waits;
    a waiting update tries again every minute.
 2. **Back up before a server change.** Before installing an update whose

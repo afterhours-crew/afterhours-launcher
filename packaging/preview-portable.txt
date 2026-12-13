@@ -1,15 +1,7 @@
-This preview of the Afterhours launcher runs without installing.
+Run Afterhours2015Launcher.exe from its own writable preview folder. Keep
+portable.txt and the supplied games folder (including Afterhours2015Server.exe)
+beside it. Choose the installed game in setup.
 
-Run Afterhours2015Launcher.exe. Keep portable.txt and the "games" folder
-beside it: the server is games\nfs16\server\Afterhours2015Server.exe. The
-launcher prefers this server over one an earlier version left beside it.
-
-This preview has automatic updates disabled and no release update endpoint.
-Close it before replacing its files with a newer preview package.
-
-Settings are separate from the normal launcher. By default saves and logs are
-in %LOCALAPPDATA%\crew.afterhours.launcher.prologue-preview\server, outside
-this folder. An explicitly chosen data folder is preserved when reopening.
-
-If placed beside NFS16.exe, the launcher uses that game. Otherwise select the
-game folder on first run. Replacing this package does not reset saved progress.
+This preview has automatic updates disabled. Its profiles, saves, settings,
+logs and components travel in AfterhoursData beside the launcher. Close the
+launcher and local servers before copying the folder or replacing the package.

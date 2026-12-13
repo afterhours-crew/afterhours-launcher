@@ -9,12 +9,7 @@
   import { servers } from "../state/servers.svelte";
   import { session } from "../state/session.svelte";
 
-  // A game's files: where the game is, where its server keeps saves and
-  // logs, and what closing does with a shared server. Changing the game
-  // folder checks it at once. A launcher in the game folder uses that game
-  // and offers no other; the folder is only read.
-  let inFolder = $derived(session.info?.game_in_launcher_folder ?? null);
-  let gameDir = $derived(inFolder ?? session.settings.game_dir);
+  let gameDir = $derived(session.settings.game_dir);
   let dataDir = $derived(session.settings.data_dir ?? session.info?.data_dir ?? null);
   let note = $state<{ kind: "ready" | "warn"; text: string } | null>(null);
   let checking = $state(false);
@@ -47,13 +42,6 @@
     await check();
   }
 
-  async function changeData() {
-    const chosen = await pickFolder("Choose a data folder");
-    if (!chosen) return;
-    await session.save({ data_dir: chosen });
-    await session.refreshInfo();
-  }
-
   // Your servers, this PC's own and the ones on other PCs, are picked on
   // Server; what closing does with a shared server is remembered there
   // and changed here.
@@ -76,22 +64,14 @@
 </script>
 
 <div class="ps-section">Game</div>
-{#if inFolder}
-  <Row
-    label="Game Folder"
-    description="The launcher sits in this game folder, so it uses the game it is in and changes nothing there. To use another install, run the launcher from somewhere else."
-    value={gameDir}
-  />
-{:else}
-  <Row
-    label="Game Folder"
-    description={gameDir ?? "Not chosen yet"}
-    value={checking ? "Checking…" : "Change"}
-    chevron
-    disabled={checking}
-    onclick={changeGame}
-  />
-{/if}
+<Row
+  label="Game Folder"
+  description={gameDir ?? "Not chosen yet"}
+  value={checking ? "Checking…" : "Change"}
+  chevron
+  disabled={checking}
+  onclick={changeGame}
+/>
 <Row
   label="Check Game Files"
   description="Makes sure the game is the supported build. Nothing is changed."
@@ -101,14 +81,11 @@
 
 <div class="ps-section">Saves and logs</div>
 <Row
-  label="Data Folder"
-  description="{dataDir ??
-    "The server's default folder"} · accounts, prepared content, logs, sessions and update backups. Keep it outside the game folder."
-  value="Change"
+  label="Open Data Folder"
+  description={dataDir ?? "Saves and logs for this profile"}
   chevron
-  onclick={changeData}
+  onclick={openData}
 />
-<Row label="Open Data Folder" chevron onclick={openData} />
 
 <div class="ps-section">Servers</div>
 <Row

@@ -46,11 +46,8 @@ is needed for this local preview.
 
 The installer is named **Afterhours Prologue Preview** and uses the distinct
 `crew.afterhours.launcher.prologue-preview` identifier. Its settings and server
-data (`games/nfs16/server-data` in its own folder, `%LOCALAPPDATA%\Afterhours
-Prologue Preview`) are separate from the normal launcher, so a first install opens the first-run wizard. Missing/default data
-settings never fall back to the production save. Automatic updates are off and
-this preview has no release update endpoint. An explicitly chosen data folder
-survives a restart. Uninstalling the preview does not reset saved progress.
+data are under `AfterhoursData` in the preview installation. The preview
+imports only its own earlier settings and careers. Automatic updates are off.
 Package only the matching executables, licenses, build identity and test
 instructions; never preseed an account or include extracted game content.
 
@@ -69,7 +66,7 @@ In Frosty Mod Manager, create a pack, add the mod files and apply them in the au
 ## Run it
 
 If the Windows launcher fails before its main window opens, it shows a native
-startup error dialog and writes `startup-error.json` in its local app data folder.
+startup error dialog and writes `startup-error.json` in its launcher data folder once that folder is ready.
 If that folder cannot be written, the dialog gives the temporary report path or
 reports both write failures. The report contains the initialization stage, error,
 version and resolved directories, without settings, command arguments, tokens or
@@ -94,7 +91,7 @@ your Windows username. The native dialog uses the existing MIT-licensed `rfd`
    `games/nfs16/window/state/sample.ts`. A banner says so, and production builds leave
    that code out. `&hosting` adds a `serve` session without a game
    (`&hosting=game` with one playing in it), `&noplay` a server without
-   `play`, `&portable` a launcher in the game folder and `&feed` a server
+   `play` and `&feed` a server
    log that keeps arriving. On the Map, sample cars lap a block of a made-up
    map four times a second; `&nomapfeed` is a server without `map-feed`.
 
@@ -145,19 +142,22 @@ new version's release page. `node scripts/portable-zip.mjs --exe <launcher.exe> 
 builds it from a release build, on Windows. The
 preview shows that copy with `?sample&noinstall`.
 
-### A copy in the game folder
+### Moving the launcher and its saves
 
-The launcher executable and its bundled `Afterhours2015Server.exe` can also be copied
-into the game folder, next to `NFS16.exe`, the way the terminal
-`Afterhours.exe` is placed; the no-install ZIP can be unzipped there. That copy uses the game it sits in: the first
-run skips "Find your game" and goes straight to the file check, and
-Settings shows the folder without offering another one (run the launcher
-from somewhere else to pick a different install). Its own folder is tried
-first, then the usual install places. The launcher only reads the game
-folder: its settings, the data folder and logs stay where they always are.
-An installed launcher (per user, under `%LOCALAPPDATA%`) never sits next to
-the game and keeps the usual first run. The decision is
-`games/nfs16/backend/detect.rs` (`game_folder`).
+Keep the launcher in its own writable folder. Installed and portable copies both
+keep `AfterhoursData` beside the executable. It contains profiles and pictures,
+per-game saves and recovery copies, settings, session history, support reports,
+and installed component versions with their notices.
+
+Close the launcher and its local servers, then copy the entire launcher folder.
+Open the copied launcher to use the same profile, career and downloaded components
+offline. Select the game folder in setup or Settings if the game itself moved.
+Keep `AfterhoursData` when replacing the portable package.
+
+On the first start after upgrading, the launcher copies earlier launcher data
+and each profile's local career into its folder. Leave any custom save drive
+connected for the import. The original data remains available to the old version.
+Once the folder is prepared, reopening it uses its own data on any PC.
 
 ## How it works
 
@@ -327,7 +327,7 @@ This PC again starts this PC's own server when it is off.
 
 **Connection logs** (`connlog.rs`). The launcher keeps its own log per
 server under `games/nfs16/servers/` in the launcher's folder
-(`%LOCALAPPDATA%\Afterhours Launcher`), at most 1 MiB each (the
+(`AfterhoursData` beside the executable), at most 1 MiB each (the
 oldest lines go): picked, connected and reconnected, stopped answering,
 token refused, not reachable, a stop sent, a game started, renamed, a new
 pairing code. Each line also goes to the window as a _Launcher_ row of the
@@ -409,7 +409,7 @@ left out everywhere. Nothing is gated on it.
   (`convertFileSrc`). Its static scope is empty. At start-up, after the
   settings change and after `car-images` runs, `images.rs` allows exactly
   `<data folder>/artifacts/content/car-images` of the data folder in use
-  (`%LOCALAPPDATA%\Afterhours2015` unless Settings names another), and
+  (the local data directory of the active game profile), and
   nothing else: saves, logs, the game folder and the rest of the content
   cache stay unreadable through it. The window also refuses a picture path
   the profile names outside its `car_images` folder (`insideDir`, tested).
