@@ -39,6 +39,10 @@ fn summary(s: &Value, version: Option<&str>) -> Value {
 /// Only emit timestamp, severity and recognized event classes. A server can
 /// put a token, profile path, account name or packet contents anywhere else.
 fn timeline(text: &str) -> String {
+    format_timeline(text, false)
+}
+
+fn format_timeline(text: &str, session_details: bool) -> String {
     use std::fmt::Write;
     let mut out = String::new();
     let mut unparsed = 0;
@@ -66,7 +70,39 @@ fn timeline(text: &str) -> String {
         .into_iter()
         .find(|class| line.contains(class))
         .unwrap_or("event");
-        let _ = writeln!(out, "{time} {level} {class}");
+        let _ = write!(out, "{time} {level} {class}");
+        if session_details {
+            for word in words {
+                let Some((key, value)) = word.trim_end_matches(',').split_once('=') else {
+                    continue;
+                };
+                if (key == "event"
+                    && [
+                        "Application",
+                        "Content",
+                        "None",
+                        "Replication",
+                        "RpcNotifications",
+                        "TimeSynced",
+                    ]
+                    .contains(&value))
+                    || ([
+                        "records",
+                        "fragments",
+                        "remaining",
+                        "elapsed_ms",
+                        "chunks",
+                        "bytes",
+                    ]
+                    .contains(&key)
+                        && value.len() <= 10
+                        && value.parse::<u32>().is_ok())
+                {
+                    let _ = write!(out, " {key}={value}");
+                }
+            }
+        }
+        out.push('\n');
     }
     if unparsed > 0 {
         let _ = writeln!(out, "Unstructured lines omitted: {unparsed}");
@@ -148,9 +184,266 @@ pub(super) fn sessions(app: AppHandle) -> BoxFuture<'static, Result<Vec<Session>
     .boxed()
 }
 
+/// Export only a chosen local session. The window supplies its ID, an output
+/// directory, and explicit consent for memory dumps. File paths and metadata
+/// come from a fresh server listing of this run.
+#[tauri::command]
+pub async fn export_session(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    destination: std::path::PathBuf,
+    dumps: bool,
+) -> Result<std::path::PathBuf, String> {
+    let settings = state.settings();
+    if settings.server.is_some() || !destination.is_absolute() || !reads::is_session_id(&id) {
+        return Err("Choose a local session and destination.".into());
+    }
+    let data = super::data::data_dir(&settings).ok_or("Missing session folder.")?;
+    let list = match reads::session_list(&settings).await? {
+        CliResult::Ok { value } => value,
+        CliResult::Error { message, .. } => return Err(message),
+    };
+    let run = list["sessions"]
+        .as_array()
+        .and_then(|runs| runs.iter().find(|r| r["id"] == id))
+        .ok_or("Session is no longer available.")?
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = reads::session_folder(&data, &id)?;
+        let (label, report) = selected_evidence(
+            &folder,
+            &id,
+            &run,
+            list["crash_dump_directory"]["path"].as_str(),
+            dumps,
+        )?;
+        crate::support::selected_archive(&destination, &label, report)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn selected_evidence(
+    folder: &std::path::Path,
+    id: &str,
+    run: &Value,
+    dump_root: Option<&str>,
+    dumps: bool,
+) -> Result<(String, Evidence), String> {
+    use std::{fs, io::Read};
+    let build = run["build"].as_str().unwrap_or("unknown-build");
+    let profile = run["profile_name"].as_str().unwrap_or("unknown-profile");
+    let date = run["started_utc"].as_str().unwrap_or("unknown-date");
+    let exit = match run["game_exit_code"].as_i64() {
+        Some(0) => "game-closed".into(),
+        Some(code) => format!("game-exit-{:08X}", code as u32),
+        None => "game-outcome-unknown".into(),
+    };
+    let mut report = Evidence::default();
+    let mut manifest = summary(run, None);
+    manifest["launcher_version"] = run["launcher_version"].clone();
+    manifest["server_sha256"] = run["server_sha256"].clone();
+    #[cfg(windows)]
+    if let Some(event) = matched_crash(folder, run) {
+        manifest["windows_application_error"] = event;
+    }
+    manifest["server_build"] = json!(build);
+    manifest["profile"] = json!(profile);
+    manifest["game_exit"] = json!(exit);
+    report.files.push((
+        "session.json".into(),
+        serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
+    ));
+    let segments = folder.join("server.stderr.segments");
+    let mut logs = Vec::new();
+    if segments
+        .symlink_metadata()
+        .is_ok_and(|m| m.is_dir() && !reads::linked(&m))
+    {
+        for entry in fs::read_dir(&segments)
+            .map_err(|e| e.to_string())?
+            .take(256)
+        {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name
+                .strip_prefix("server.stderr.")
+                .and_then(|n| n.strip_suffix(".log"))
+                .is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_digit()))
+            {
+                logs.push((format!("segments/{name}"), entry.path()));
+            }
+        }
+        logs.sort();
+    }
+    let mut current = Vec::new();
+    for entry in fs::read_dir(folder).map_err(|e| e.to_string())?.take(4096) {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        let game_log = [".stderr.log", ".stdout.log"]
+            .iter()
+            .filter_map(|suffix| name.strip_suffix(suffix))
+            .any(|stem| {
+                stem == "game"
+                    || stem.strip_prefix("game-").is_some_and(|n| {
+                        !n.is_empty() && n.len() <= 6 && n.bytes().all(|b| b.is_ascii_digit())
+                    })
+            });
+        if game_log
+            || matches!(
+                name.as_str(),
+                "server.stderr.log" | "server.stderr.warn.log"
+            )
+        {
+            current.push((name, entry.path()));
+        }
+    }
+    current.sort();
+    logs.extend(current);
+    let mut budget = 64 * 1024 * 1024u64;
+    for (name, path) in logs {
+        let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
+        if reads::linked(&meta) || !meta.is_file() || meta.len() > budget {
+            report.missing.push(format!(
+                "{name}: exceeds export bounds or is not an ordinary file"
+            ));
+            continue;
+        }
+        let mut raw = Vec::new();
+        fs::File::open(path)
+            .and_then(|f| f.take(meta.len()).read_to_end(&mut raw))
+            .map_err(|e| e.to_string())?;
+        budget -= meta.len();
+        report.files.push((
+            name,
+            format_timeline(&String::from_utf8_lossy(&raw), true).into_bytes(),
+        ));
+    }
+    if dumps {
+        let root = dump_root.ok_or("Game crash dump folder unavailable.")?;
+        for dump in run["crash_dumps"].as_array().into_iter().flatten() {
+            let name = dump["name"].as_str().ok_or("Invalid crash dump name.")?;
+            let path = std::path::Path::new(root).join(name);
+            if path.parent() != Some(std::path::Path::new(root))
+                || path.extension().is_none_or(|ext| {
+                    !ext.eq_ignore_ascii_case("mdmp") && !ext.eq_ignore_ascii_case("dmp")
+                })
+            {
+                continue;
+            }
+            let meta = path.symlink_metadata().map_err(|e| e.to_string())?;
+            if reads::linked(&meta)
+                || !meta.is_file()
+                || meta.len() > budget
+                || dump["bytes"].as_u64() != Some(meta.len())
+            {
+                report
+                    .missing
+                    .push(format!("{name}: unavailable or exceeds export bounds"));
+                continue;
+            }
+            let mut bytes = Vec::new();
+            fs::File::open(path)
+                .and_then(|f| f.take(meta.len()).read_to_end(&mut bytes))
+                .map_err(|e| e.to_string())?;
+            budget -= meta.len();
+            report.files.push((format!("dumps/{name}"), bytes));
+        }
+    }
+    Ok((format!("{profile}-{build}-{date}-{exit}-{id}"), report))
+}
+
+/// Correlate Application Error 1000 only with the game process observed by the supervisor.
+/// Neither a reused PID nor an unrelated crash in the same session is sufficient.
+#[cfg(windows)]
+fn matched_crash(folder: &std::path::Path, run: &Value) -> Option<Value> {
+    use std::{path::PathBuf, time::Duration};
+    let path = folder.join("game-exit.json");
+    let meta = path.symlink_metadata().ok()?;
+    if reads::linked(&meta) || !meta.is_file() || meta.len() > 4096 {
+        return None;
+    }
+    let receipt: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let code = i32::try_from(receipt["code"].as_i64()?).ok()? as u32;
+    if code == 0 || run["game_exit_code"] != receipt["code"] {
+        return None;
+    }
+    let pid = u32::try_from(receipt["pid"].as_u64()?).ok()?;
+    let start = receipt["started_utc"].as_str().filter(|s| timestamp(s))?;
+    let end = receipt["ended_utc"].as_str().filter(|s| timestamp(s))?;
+    let query = include_str!("application-error.ps1")
+        .replace("GAME_PID", &pid.to_string())
+        .replace("GAME_CODE", &format!("{code:08x}"))
+        .replace("GAME_START", start)
+        .replace("GAME_END", end);
+    let exe = PathBuf::from(std::env::var_os("SystemRoot")?)
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let output = super::cli::run_raw(
+        &exe,
+        &[
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-Command".into(),
+            query,
+        ],
+        Duration::from_secs(5),
+    )
+    .ok()?;
+    if output.code != Some(0) {
+        return None;
+    }
+    serde_json::from_str(output.stdout.trim()).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Spec: GUI-RUN-002
+    #[test]
+    fn selected_export_includes_only_its_timelines_and_consented_dumps() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().join("chosen");
+        let rotated = folder.join("server.stderr.segments");
+        std::fs::create_dir_all(&rotated).unwrap();
+        for path in [
+            folder.join("api.json"),
+            rotated.join("api.json"),
+            home.path().join("server.stderr.log"),
+        ] {
+            std::fs::write(path, "secret").unwrap();
+        }
+        for path in [
+            folder.join("game-2.stderr.log"),
+            rotated.join("server.stderr.000003.log"),
+        ] {
+            std::fs::write(path, "2026-12-13T04:05:06Z WARN game: timed out secret").unwrap();
+        }
+        std::fs::write(home.path().join("test.dmp"), "dump").unwrap();
+        let run = json!({"id":"abc","profile_name":"Rowan","build":"v0.6.4","crash_dumps":[{"name":"test.dmp","bytes":4}]});
+        for consent in [false, true] {
+            let (label, evidence) =
+                selected_evidence(&folder, "abc", &run, home.path().to_str(), consent).unwrap();
+            assert!(label.contains("Rowan-v0.6.4-unknown-date-game-outcome-unknown"));
+            let names: Vec<_> = evidence
+                .files
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect();
+            assert!(
+                names.contains(&"game-2.stderr.log")
+                    && names.contains(&"segments/server.stderr.000003.log")
+            );
+            assert_eq!(names.contains(&"dumps/test.dmp"), consent);
+            assert!(!names.contains(&"api.json") && !names.contains(&"server.stderr.log"));
+            assert!(
+                evidence
+                    .files
+                    .iter()
+                    .all(|(_, bytes)| !String::from_utf8_lossy(bytes).contains("secret"))
+            );
+        }
+    }
+
     #[test]
     fn free_text_and_unknown_fields_stay_out_of_export() {
         let s = json!({"id":"test","state":"private","directory":"private","started_utc":"private","message":"private","files":[{"name":"private"},{"name":"status.json","token":"private"}]});

@@ -13,7 +13,7 @@
   import IconServer2 from "@tabler/icons-svelte/icons/server-2";
   import IconStop from "@tabler/icons-svelte/icons/player-stop-filled";
   import type { ModsReport } from "./api/types";
-  import { driverPicture } from "./state/driver-picture";
+  import { driverIdentity, driverPicture } from "./state/driver-picture";
   import Avatar from "$lib/console/Avatar.svelte";
   import ModIcon from "./components/ModIcon.svelte";
   import { featureReady } from "./state/capabilities";
@@ -169,11 +169,11 @@
       <span class="main driver">
         <Avatar
           src={driverPicture()}
-          name={card?.name ?? "Driver"}
-          color={session.settings.avatar}
+          name={driverIdentity()?.name ?? card?.name ?? "Driver"}
+          color={driverIdentity()?.picture}
           size={40}
         />
-        <span class="value">{card?.name ?? "No save yet"}</span>
+        <span class="value">{driverIdentity()?.name ?? card?.name ?? "No save yet"}</span>
       </span>
       <span class="sub">REP level {card?.level ?? "–"} · {card?.bank ?? "–"}</span>
     </button>

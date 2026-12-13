@@ -4,37 +4,10 @@
 // only: `import.meta.env.DEV` is false in production builds, so this code
 // and ./sample are left out of them.
 
-import type { LauncherProfile } from "$lib/games/profile";
-import type {
-  CliResult,
-  DriverDefaults,
-  GameInfo,
-  OutputLine,
-  Settings,
-  Status,
-} from "../api/types";
+import type { CliResult, GameInfo, OutputLine, Status } from "../api/types";
 
 /** The sample records, in development builds only; `null` in production. */
 export const loadSample = import.meta.env.DEV ? () => import("./sample") : null;
-
-/** Stand-in for the native driver_defaults command in the browser fixture. */
-export function sampleDriver(settings: Settings, profile: LauncherProfile | null): DriverDefaults {
-  const encoder = new TextEncoder();
-  function driverName(value: string) {
-    let name = "";
-    for (const c of value.trim().replace(/\p{Cc}/gu, "")) {
-      const next = name + c;
-      if (next.length > 16 || encoder.encode(next).length > 32) break;
-      name = next;
-    }
-    return name.trim();
-  }
-  return {
-    name: driverName(settings.player_name ?? "") || driverName(profile?.name ?? "") || "Driver",
-    avatar: settings.avatar ?? profile?.picture ?? "style",
-    ...(profile?.image && !settings.server ? { image: profile.image } : {}),
-  };
-}
 
 /** What the window would know about a contract v1 server. */
 export async function sampleInfo(): Promise<GameInfo> {

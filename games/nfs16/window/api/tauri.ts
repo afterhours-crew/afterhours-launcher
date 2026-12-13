@@ -8,7 +8,6 @@ import type {
   BackupReport,
   CliResult,
   CloseAction,
-  DriverDefaults,
   Folder,
   GameInfo,
   ModsReport,
@@ -31,7 +30,6 @@ import { readStatusReport } from "../state/status";
 const invoke = gameInvoke("nfs16");
 
 export const api = {
-  driverDefaults: () => invoke<DriverDefaults>("driver_defaults"),
   getSettings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   /**
@@ -95,11 +93,13 @@ export const api = {
   worldSettings: (traffic: number | null = null, rivals: string | null = null) =>
     invoke<CliResult>("world_settings", { traffic, rivals }),
   manageSave: (
-    action: "open" | "copy" | "delete",
+    action: "open" | "copy" | "restore" | "reset",
     accountId: string,
     saveFile: string,
+    generation: number,
     destination?: string,
-  ) => invoke<string | null>("manage_save", { action, accountId, saveFile, destination }),
+  ) =>
+    invoke<string | null>("manage_save", { action, accountId, saveFile, generation, destination }),
   recorded: () => invoke<Recorded>("recorded"),
   openFolder: (which: Folder) => invoke<void>("open_folder", { which }),
   sessionActivity: () => invoke<Activity>("session_activity"),
@@ -139,6 +139,8 @@ export const api = {
   profileList: () => invoke<CliResult>("profile_list"),
   sessions: () => invoke<CliResult>("sessions"),
   sessionFile: (id: string, name: string) => invoke<SessionFileText>("session_file", { id, name }),
+  exportSession: (id: string, destination: string, dumps: boolean) =>
+    invoke<string>("export_session", { id, destination, dumps }),
   openSessionFolder: (id: string) => invoke<void>("open_session_folder", { id }),
 };
 

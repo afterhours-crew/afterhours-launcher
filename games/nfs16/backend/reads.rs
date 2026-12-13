@@ -110,9 +110,22 @@ pub struct SessionFileText {
     pub truncated: bool,
 }
 
+/// Windows junctions and other reparse points can appear as ordinary directories.
+pub(super) fn linked(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        meta.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
 fn ordinary_dir(path: &Path) -> Result<(), String> {
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_dir() => Ok(()),
+        Ok(meta) if meta.is_dir() && !linked(&meta) => Ok(()),
         Ok(_) => Err(format!("{} is not an ordinary folder.", path.display())),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
@@ -127,7 +140,12 @@ pub fn session_folder(data: &Path, id: &str) -> Result<PathBuf, String> {
     let artifacts = data.join("artifacts");
     let launcher = artifacts.join("launcher");
     let folder = data::session_dir(data, id);
-    for dir in [&artifacts, &launcher, &folder] {
+    for dir in [
+        &artifacts,
+        &launcher,
+        folder.parent().ok_or("Missing session folder.")?,
+        &folder,
+    ] {
         ordinary_dir(dir)?;
     }
     Ok(folder)
@@ -140,7 +158,7 @@ pub fn read_session_file(data: &Path, id: &str, name: &str) -> Result<SessionFil
     }
     let path = session_folder(data, id)?.join(name);
     let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !meta.is_file() {
+    if !meta.is_file() || linked(&meta) {
         return Err(format!("{} is not an ordinary file.", path.display()));
     }
     let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -203,10 +221,20 @@ async fn run_read(args: Vec<String>) -> Result<cli::CliResult, String> {
 /// Story belongs to the selected server, including when it is another PC.
 /// Never substitute this PC's save when that server cannot answer.
 #[tauri::command]
-pub async fn story(state: State<'_, super::AppState>) -> Result<cli::CliResult, String> {
-    match story_source(&settings_of(&state))? {
+pub async fn story(
+    app: tauri::AppHandle,
+    state: State<'_, super::AppState>,
+) -> Result<cli::CliResult, String> {
+    let settings = settings_of(&state);
+    match story_source(&settings)? {
         StorySource::Remote(endpoint) => api_read(endpoint, "/v1/story".into(), MAX_RECORD).await,
-        StorySource::Local(args) => run_read(args).await,
+        StorySource::Local(mut args) => {
+            args.extend([
+                "--account-id".into(),
+                super::profile::saved_account(&app, &settings)?,
+            ]);
+            run_read(args).await
+        }
     }
 }
 
@@ -248,11 +276,42 @@ fn profile_source(
 
 #[tauri::command]
 pub async fn profile(
+    app: tauri::AppHandle,
     state: State<'_, super::AppState>,
     account_id: Option<String>,
 ) -> Result<cli::CliResult, String> {
-    match profile_source(&settings_of(&state), account_id.as_deref(), false)? {
-        StorySource::Local(args) => run_read(args).await,
+    let settings = settings_of(&state);
+    let account_id = if settings.server.is_none() {
+        let id = super::profile::saved_account(&app, &settings)?;
+        if account_id.as_ref().is_some_and(|other| other != &id) {
+            return Err("This driver belongs to another profile.".into());
+        }
+        Some(id)
+    } else {
+        account_id
+    };
+    match profile_source(&settings, account_id.as_deref(), false)? {
+        StorySource::Local(mut args) => {
+            if super::server::info()
+                .capabilities
+                .is_some_and(|c| c.iter().any(|s| s == "profile-saves"))
+                && let Some(flag) = args.iter_mut().find(|a| a.as_str() == "--account-id")
+            {
+                *flag = "--assigned-account".into();
+            }
+            let mut result = run_read(args).await?;
+            if let cli::CliResult::Ok { value } = &mut result {
+                if value["account_id"].as_str() != account_id.as_deref() {
+                    return Err("Server returned a different career.".into());
+                }
+                value["active"] = true.into();
+                if value["identity"].is_object() {
+                    use crate::profiles::GameProfileAdapter;
+                    value["identity"]["display_name"] = settings.active_player(&app)?.name.into();
+                }
+            }
+            Ok(result)
+        }
         StorySource::Remote(endpoint) => {
             let path =
                 account_id.map_or_else(|| "/v1/profile".into(), |id| format!("/v1/profiles/{id}"));
@@ -263,9 +322,30 @@ pub async fn profile(
 
 /// `profile --list --json` follows the same selected-save boundary.
 #[tauri::command]
-pub async fn profile_list(state: State<'_, super::AppState>) -> Result<cli::CliResult, String> {
-    match profile_source(&settings_of(&state), None, true)? {
-        StorySource::Local(args) => run_read(args).await,
+pub async fn profile_list(
+    app: tauri::AppHandle,
+    state: State<'_, super::AppState>,
+) -> Result<cli::CliResult, String> {
+    let settings = settings_of(&state);
+    match profile_source(&settings, None, true)? {
+        StorySource::Local(mut args) => {
+            let target = super::profile::save_target(&app, &settings, false)?;
+            let id = target.filter(|s| s.initialized).map(|s| s.id);
+            if let Some(id) = &id
+                && super::server::info()
+                    .capabilities
+                    .is_some_and(|c| c.iter().any(|s| s == "profile-saves"))
+            {
+                args.extend(["--assigned-account".into(), id.clone()]);
+            }
+            let mut list = run_read(args).await?;
+            if let cli::CliResult::Ok { value } = &mut list
+                && let Some(rows) = value["accounts"].as_array_mut()
+            {
+                rows.retain(|row| row["account_id"].as_str() == id.as_deref() && id.is_some());
+            }
+            Ok(list)
+        }
         StorySource::Remote(endpoint) => {
             api_read(endpoint, "/v1/profiles".into(), MAX_RECORD).await
         }

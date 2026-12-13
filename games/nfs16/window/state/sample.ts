@@ -45,6 +45,8 @@ export const SAMPLE_VERSION: VersionReport = {
     "map-images",
     "map-feed",
     "api",
+    "save-data",
+    "profile-saves",
   ],
 };
 
@@ -605,8 +607,11 @@ export const SAMPLE_SESSIONS: SessionList = {
   sessions: [
     {
       id: SESSION_A,
+      build: "v0.6.4",
+      launcher_version: "0.6.4",
+      profile_name: "Nova",
       current: true,
-      directory: `${DATA}\\artifacts\\launcher\\${SESSION_A}`,
+      directory: `${DATA}\\artifacts\\launcher\\v0.6.4\\20261018T081841Z-${SESSION_A}`,
       action: "start",
       started_utc: "2026-10-18T08:18:41Z",
       updated_utc: "2026-10-18T08:25:31Z",

@@ -382,7 +382,6 @@ mod tests {
         let settings = Settings {
             game_dir: Some(PathBuf::from("F:/EA Games/Need for Speed")),
             data_dir: Some(PathBuf::from("D:/Afterhours")),
-            player_name: Some("Driver".into()),
             ..Settings::default()
         };
         assert_eq!(

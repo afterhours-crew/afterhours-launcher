@@ -61,6 +61,7 @@ export interface SessionSummary {
    * From `request.json`; `null` when it is missing or unreadable.
    */
   action: Action | null;
+  build?: string | null;
   /**
    * Game crash dumps written between the session's request and its
    * last status (or now, while it runs) plus two minutes. `null` when
@@ -85,11 +86,14 @@ export interface SessionSummary {
    * More files exist than are listed.
    */
   files_truncated: boolean;
+  game_exit_code?: number | null;
   /**
    * Session ID: 32 lowercase hexadecimal characters.
    */
   id: string;
+  launcher_version?: string | null;
   message: string | null;
+  profile_name?: string | null;
   /**
    * The server's recording folder, `artifacts/runs/<id>/`.
    */
@@ -100,6 +104,7 @@ export interface SessionSummary {
    * was not scanned (see `warnings`).
    */
   server_log: ServerLog | null;
+  server_sha256?: string | null;
   /**
    * When the session was requested (the modification time of
    * `request.json`), UTC.

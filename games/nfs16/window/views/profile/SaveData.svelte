@@ -1,16 +1,14 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import SavedDataActions from "$lib/console/SavedDataActions.svelte";
+  import { driverSave } from "../../state/saved-data";
   import IconFolderOpen from "@tabler/icons-svelte/icons/folder-open";
   import IconTable from "@tabler/icons-svelte/icons/table";
   import { api } from "../../api/tauri";
-  import { driverPicture } from "../../state/driver-picture";
-  import Avatar from "$lib/console/Avatar.svelte";
   import PiiBadge from "../../components/PiiBadge.svelte";
   import InfoRow from "$lib/console/InfoRow.svelte";
   import Notice from "$lib/console/Notice.svelte";
   import Row from "$lib/console/Row.svelte";
-  import Tick from "$lib/console/Tick.svelte";
-  import { formatCount, formatMoney } from "$lib/state/format";
+  import { formatCount } from "$lib/state/format";
   import { isLive } from "../../state/launchbar";
   import { sampleMode } from "$lib/state/preview";
   import { personalTable } from "../../state/privacy";
@@ -18,15 +16,8 @@
   import { current, records } from "../../state/records.svelte";
   import { session } from "../../state/session.svelte";
 
-  // Driver › Save data (H3): the save file in a few rows and what it holds;
-  // the raw tables open from a row, for troubleshooting. With more than one
-  // save in the data folder, the drivers on this PC are listed to pick from.
-  // Nothing here writes the save.
-  let list = $derived(current(records.profiles));
-  let load = $derived(records.shown);
+  let load = $derived(records.profile);
   let profile = $derived(current(load));
-  let activeId = $derived(current(records.profile)?.account_id ?? null);
-  let shownId = $derived(records.picked ?? activeId);
   let entries = $derived(profile ? tableEntries(profile) : []);
   let progressTables = $derived(entries.filter((e) => e.group === "Progress").length);
   let tableId = $state<string | null>(null);
@@ -48,12 +39,9 @@
       : "",
   );
   const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+  let save = $derived(driverSave());
   let live = $derived(isLive(session.status?.state));
   let folderError = $state<string | null>(null);
-
-  $effect(() => {
-    untrack(() => void records.loadProfiles());
-  });
 
   async function openData() {
     folderError = null;
@@ -68,7 +56,9 @@
 
 <div class="ps-section">Save file</div>
 {#if facts}<InfoRow label="File" value="{facts.file} in {folder}" mono stack />{/if}
-{#if !session.settings.server}
+{#if save}
+  <SavedDataActions {save} gameName="Need for Speed" />
+{:else if !session.settings.server}
   <Row
     label="Open Data Folder"
     description="The folder your server keeps its saves in."
@@ -79,7 +69,6 @@
   </Row>
 {/if}
 {#if folderError}<Notice kind="warn">{folderError}</Notice>{/if}
-{#if records.profiles.kind === "error"}<Notice kind="warn">{records.profiles.message}</Notice>{/if}
 
 {#if !profile}
   {#if load.kind === "error"}
@@ -89,54 +78,12 @@
   {/if}
 {:else if facts}
   {#if live && profile.active}
-    <Notice kind="warn">
-      Your server is using this file. This view is read-only and shows the last save the server
-      committed.
-    </Notice>
+    <Notice kind="warn">Showing the last save your server committed.</Notice>
   {/if}
   <InfoRow label="Last Saved" value={capitalize(facts.saved)} />
   <InfoRow label="Times Saved" value={facts.generation} />
   <InfoRow label="Schema" value={facts.schema} />
   <InfoRow label="Size" value={facts.size} />
-{/if}
-
-{#if list && list.accounts.length > 1}
-  <div class="ps-section">Drivers on this PC</div>
-  <div role="radiogroup" aria-label="Driver" class="drivers" data-nav-group>
-    {#each list.accounts as account (account.account_id)}
-      <button
-        type="button"
-        role="radio"
-        class="ps-row ps-hl"
-        data-nav
-        aria-checked={account.account_id === shownId}
-        disabled={account.error !== null}
-        onclick={() => records.pick(account.account_id)}
-      >
-        <span class="tick" aria-hidden="true">
-          {#if account.account_id === shownId}<Tick />{/if}
-        </span>
-        <Avatar
-          name={account.display_name ?? "?"}
-          src={account.active ? driverPicture() : undefined}
-          color={account.active ? session.settings.avatar : "speed"}
-        />
-        <span class="ps-label"
-          ><span
-            >{account.display_name ?? "Unreadable save"}{#if account.active}<span class="soft">
-                · active</span
-              >{/if}</span
-          ></span
-        >
-        <span class="ps-value">
-          {#if account.error}{account.error}{:else}REP {account.level ?? "—"} · {account.bank
-              ? formatMoney(account.bank.balance)
-              : "no bank"}{/if}
-        </span>
-      </button>
-    {/each}
-  </div>
-  {#if list.truncated}<Notice>More saves exist than are listed.</Notice>{/if}
 {/if}
 
 {#if profile}
@@ -230,16 +177,6 @@
 {/if}
 
 <style>
-  .drivers {
-    display: flex;
-    flex-direction: column;
-  }
-  .tick {
-    flex: 0 0 auto;
-    width: 22px;
-    display: grid;
-    place-items: center;
-  }
   .soft {
     color: var(--ps-soft);
     font-size: 14px;

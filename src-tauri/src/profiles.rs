@@ -6,6 +6,8 @@
 //! The first identity inherits the existing installation. Later ones get
 //! their own game settings and data. Component installations stay shared.
 
+pub mod saves;
+
 use crate::settings::{self, Store};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{ErrorKind, Write};

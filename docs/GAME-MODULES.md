@@ -326,45 +326,21 @@ A game can publish `profileLinks` with a label, section and optional sub-page.
 The shell opens those registered destinations from **Profile → Games**. Back
 returns to that tab. Need for Speed links to its Driver Overview.
 
-For the current local career, expose `GameModule.savedData` with a stable save ID,
-a display name, and operations to open its folder, save a copy and delete it.
-The shared controls handle feedback, pending actions and the named deletion
-confirmation. A game supplies its own destination picker, deletion consequences,
-and reason when copying or deletion is unavailable. Its backend rechecks the
-save and owns the file operations. Return `null` for a remote or missing save.
+### Identity and save ownership
 
-A Svelte derived value can call `activeProfile()` to follow an edit. Use the stable numeric
-ID for identity. The name and picture may change. A game can use them to suggest defaults
-for a new character and still keep the character's own name and appearance in its save.
+The shell owns the chosen profile, its stable numeric ID, its current display name and picture, and one local save assignment per registered game. The game owns its native save format, its fresh state, and the conversion from launcher identity to its character. Use the registered game ID and the profile bound to the calling launcher instance. Two people may have the same display name.
 
-A Rust game backend implements `crate::profiles::GameProfileAdapter` on its own
-settings type. Set `type Player` to the game's player model and implement
-`adapt_profile(&self, profile: Option<&LauncherProfile>) -> Self::Player` to map the
-identity and saved settings. Call `settings.active_player(app)?` when setup opens or a
-session starts. This reads the profile bound to that window, including edits made
-since startup. During onboarding the adapter receives `None` and supplies game defaults.
+Use `activeProfile()` in a Svelte derived value. On the backend implement `crate::profiles::GameProfileAdapter` for the game's settings type, then call `settings.active_player(app)?` at the point of use. Keep only game preferences in settings. NFS truncates the current name to its wire limits and materialises a profile-local name and 256×256 PNG for the local server. A later connection picks up edits. A remote game obtains its identity from the chosen host.
 
-Need for Speed's adapter keeps the configured driver name and fallback colour. A new
-driver inherits the launcher name within the game's limits. Creating a local account
-uses the resulting name. Opening an existing career keeps its saved identity.
-By default a custom launcher picture also appears on the game's local driver screens.
-The player can switch to a driver colour in setup or **Driver → Edit Driver**.
-For local play the module exports the selected picture as a 256×256 PNG in its own
-profile directory and passes its path to the server through `AFTERHOURS_PLAYER_AVATAR`.
-A server with driver portrait support returns this file to the game on connection.
-Removing or replacing the picture takes effect on the next local play. Remote sessions
-use their server's identity.
+`crate::profiles::for_game(app, ID)?` provides the game's settings and profile-local directory. `crate::profiles::saves::resolve(app, ID, &directory, provision, inspect)` returns an optional `SaveTarget { id, directory, initialized }`. Pass `false` for inspection and `true` when starting or setting up a local game. The callback receives the assigned ID, if any. Report the exact existing save, absence, or an actionable error. For migration only, a game may return its verified legacy selection when there is no assignment. An ambiguous legacy directory requires recovery. The registry rejects an already claimed directory or career and publishes new reservations atomically before initialisation. Retry a reservation using the same ID. A missing previously initialised career requires recovery.
 
-A backend plugin passes its own registered ID to the shell to get storage for the
-current profile. Native code that needs the display identity can call
-`crate::profiles::active(app)?`. The settings handle is scoped to the calling game.
+Pass the target explicitly to every operation that reads, starts or changes the game. Creation is permitted only for an uninitialised reservation. An adapter may represent the ID in its own save format. The server validates the assignment and owns all game-specific rules, including the writer lock and the transaction that replaces progress. The shell can be closed while the game runs.
 
-```rust
-let profile = crate::profiles::for_game(app, ID)?;
-let settings: Settings = profile.load_settings(false);
-profile.save_settings(&settings)?;
-let saves = profile.directory.join("saves");
-```
+### Saved data actions
+
+Expose `GameModule.savedData` for a local save. Its `GameSaveData` supplies the player's display name, a selection token that changes with the save revision, an optional reason controls are read-only, and `openFolder`, `saveCopy`, `chooseCopy`, `restoreCopy`, and `resetProgress`. Return `null` when local management is unavailable. Use `profileLinks` for game-specific details. Both the Games tab and in-game profile use the same controls.
+
+Open reveals the selected save's folder. Copy creates a self-contained snapshot. Restore lets the player choose a copy and shows its source in the confirmation. The backend accepts only a validated copy for the assigned career. Reset installs the game's full starting progress under that same identity. For either replacement, confirm the player and game, acquire exclusive ownership, recheck the displayed revision, create a recoverable copy, and commit all progression together. Return the recovery location and refresh the view. The NFS adapter accepts its 0.6.3 standalone backup folders. A launcher-owned private idle host can release its writer for maintenance. Active games and shared or foreign hosts require the player to resolve the conflict.
 
 The first identity inherits existing game settings and directories. A game that already
 stored files elsewhere can use `profile.inherits_installation` to preserve those paths.
@@ -376,6 +352,12 @@ A game that owns a running session implements `GameModule.beforeProfileSwitch()`
 reject a switch with a message or finish work before returning. Once the registry saves
 the new selection, the launcher reopens with the new profile. In-flight backend commands
 stay bound to the profile that started them.
+
+### Session evidence
+
+The game adapter records the identity and build used at session start. It reports observed game exits independently of host status. The NFS supervisor uses the server version or a development build digest followed by the UTC start time and run ID for storage. Legacy runs keep their existing paths. A missing historical fact appears as unknown.
+
+For a selected-run export the backend resolves the chosen ID within this profile's data directory, reads only the game's approved evidence files, and passes the result to the shell's `support::selected_archive` ZIP writer. The NFS export includes session facts and redacted log timelines, including retained stderr rotations. The manifest carries the server digest and launcher version when known. Windows fault details require a matching process, executable, exception and time window. Memory dumps need consent for each export.
 
 ## Servers
 

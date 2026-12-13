@@ -23,7 +23,7 @@ export const PAGE_LABELS: Record<ProfileSection | LogsSection, string> = {
   cars: "Cars",
   story: "Story",
   "save-data": "Save data",
-  "edit-driver": "Edit driver",
+  "edit-driver": "Launcher profile",
   sessions: "Sessions",
   viewer: "Log viewer",
   connections: "Connections",

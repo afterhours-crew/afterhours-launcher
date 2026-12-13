@@ -289,7 +289,6 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
         })
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
-            profile::driver_defaults,
             settings::save_settings,
             settings::set_server,
             settings::set_sharing,
@@ -331,6 +330,7 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
             reads::sessions,
             reads::session_file,
             reads::open_session_folder,
+            support::export_session,
         ])
         .build()
 }

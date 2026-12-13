@@ -2,6 +2,7 @@ import { inTauri, pickFolder } from "$lib/api/tauri";
 import type { GameSaveData } from "$lib/games/module";
 import { api } from "../api/tauri";
 import { hasCapability } from "./capabilities";
+import { activeProfile } from "$lib/games/profile";
 import { isLive } from "./launchbar";
 import { driverName } from "./profile";
 import { records } from "./records.svelte";
@@ -9,26 +10,25 @@ import { session } from "./session.svelte";
 
 export function driverSave(): GameSaveData | null {
   const profile = records.profile.kind === "ready" ? records.profile.value : null;
-  if (!profile?.active || !profile.save.path || session.settings.server) return null;
+  if (!profile || !profile.save.path || session.settings.server) return null;
   const account = profile.account_id;
   const file = profile.save.path;
-  const readOnly = !hasCapability(session.info?.server, "save-data")
-    ? "Update the NFS server to save a copy or delete this driver."
-    : session.running || isLive(session.status?.state)
-      ? "Stop the NFS session on the Server page to save a copy or delete this driver."
+  const generation = profile.save.generation;
+  const readOnly = !hasCapability(session.info?.server, "profile-saves")
+    ? "Update the NFS server to 0.6.4 to manage progress."
+    : isLive(session.status?.state) && (session.status?.game_running || session.status?.game_pid)
+      ? "Close the game to manage this career."
       : null;
 
-  const manage = async (action: "open" | "copy" | "delete", destination?: string) => {
+  async function manage(action: "open" | "copy" | "restore" | "reset", destination?: string) {
     if (!inTauri) throw new Error("Open the desktop launcher to manage save files.");
-    return api.manageSave(action, account, file, destination);
-  };
+    return api.manageSave(action, account, file, generation, destination);
+  }
 
   return {
-    id: JSON.stringify([file, account]),
-    name: driverName(profile) ?? session.settings.player_name ?? "Driver",
+    id: JSON.stringify([file, account, profile.save.generation]),
+    name: activeProfile()?.name ?? driverName(profile) ?? "Driver",
     readOnly,
-    deleteNote:
-      "Other careers and saved copies stay on disk. If another driver is saved in this folder, it becomes active.",
     openFolder: async () => {
       await manage("open");
     },
@@ -37,9 +37,16 @@ export function driverSave(): GameSaveData | null {
       const destination = await pickFolder("Save a copy of the NFS career");
       return destination ? manage("copy", destination) : null;
     },
-    deleteSave: async () => {
-      await manage("delete");
+    resetProgress: async () => {
+      const recovery = await manage("reset");
       await records.refreshSelectedSave();
+      return recovery;
+    },
+    chooseCopy: () => pickFolder("Choose the saved copy to restore"),
+    restoreCopy: async (source) => {
+      const recovery = await manage("restore", source);
+      await records.refreshSelectedSave();
+      return recovery;
     },
   };
 }

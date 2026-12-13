@@ -290,7 +290,11 @@ fn data_dir_args(settings: &Settings) -> Vec<String> {
 
 /// Arguments for `check` or a session command. The bundled executable is
 /// its own server, so `--server` is never passed.
-pub fn session_args(settings: &Settings, action: &str) -> Result<Vec<String>, String> {
+pub fn session_args(
+    settings: &Settings,
+    action: &str,
+    player_name: Option<&str>,
+) -> Result<Vec<String>, String> {
     let game = settings
         .game_dir
         .as_ref()
@@ -301,10 +305,7 @@ pub fn session_args(settings: &Settings, action: &str) -> Result<Vec<String>, St
         game.to_string_lossy().into_owned(),
     ];
     if action != "check"
-        && let Some(name) = settings
-            .player_name
-            .as_deref()
-            .filter(|n| !n.trim().is_empty())
+        && let Some(name) = player_name.filter(|n| !n.trim().is_empty())
     {
         let name = name.trim();
         if name.starts_with('-') {
@@ -348,9 +349,10 @@ pub fn start_args(
     action: &str,
     stream: Stream,
     mod_packs: bool,
+    player_name: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let mut args = data_dir_args(settings);
-    args.extend(session_args(settings, action)?);
+    args.extend(session_args(settings, action, player_name)?);
     if mod_packs {
         args.extend(mod_pack_args(settings, action));
     }
@@ -481,6 +483,10 @@ pub struct RunningSession {
 }
 
 impl RunningSession {
+    pub(super) fn owner_pid(&mut self) -> Option<u32> {
+        (self.action == "serve" && self.is_running()).then(|| self.child.id())
+    }
+
     /// Whether the front-end command is still running.
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
@@ -496,7 +502,7 @@ pub async fn run_check(state: State<'_, super::AppState>) -> Result<CliResult, S
     let settings = settings_of(&state);
     let server = server::current()?;
     let mut args = global_args(&settings);
-    args.extend(session_args(&settings, "check")?);
+    args.extend(session_args(&settings, "check", None)?);
     tauri::async_runtime::spawn_blocking(move || run_json(&server.path, &args, CHECK_TIMEOUT))
         .await
         .map_err(|e| e.to_string())?
@@ -666,16 +672,21 @@ pub async fn play_game(
         });
     }
     let driver = settings.active_player(&app)?;
-    driver.sync_portrait(&app, settings.use_driver_color)?;
+    driver.sync_portrait(&app)?;
     let server = server::current()?;
     let endpoint = state.server_endpoint();
     let mut args = global_args(&settings);
-    args.push("play".into());
+    let account = super::profile::saved_account(&app, &settings)?;
+    args.extend(["play".into(), "--account-id".into(), account.clone()]);
     let route_key = key.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        session_command(endpoint, "/v1/play", attempt, &route_key, || {
-            run_json(&server.path, &args, STATUS_TIMEOUT)
-        })
+        session_command(
+            endpoint,
+            &format!("/v1/play/{account}"),
+            attempt,
+            &route_key,
+            || run_json(&server.path, &args, STATUS_TIMEOUT),
+        )
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -954,7 +965,7 @@ fn launch(
 ) -> Result<Option<String>, String> {
     let app = app.clone();
     let action = action.to_owned();
-    let mut settings = settings_of(state);
+    let settings = settings_of(state);
     let server = server::current()?;
     let mut guard = state.session.lock().map_err(|_| "session state poisoned")?;
     if let Some(running) = guard.as_mut()
@@ -964,18 +975,36 @@ fn launch(
     }
     // `--mod-pack` only for a server that has it: an older one would refuse
     // to start at all.
-    let mod_packs = server::info()
-        .capabilities
-        .is_some_and(|c| c.iter().any(|name| name == "mod-packs"));
-    let portrait = if settings.server.is_none() {
+    let capabilities = server::info().capabilities.unwrap_or_default();
+    let supports = |cap: &str| capabilities.iter().any(|name| name == cap);
+    let mod_packs = supports("mod-packs");
+    let managed = if settings.server.is_none() {
+        if !supports("profile-saves") {
+            return Err("Update the NFS server to 0.6.4 to use this profile's career.".into());
+        }
+        let target = super::profile::save_target(&app, &settings, true)?
+            .ok_or("Missing save assignment.")?;
         let driver = settings.active_player(&app)?;
-        let path = driver.sync_portrait(&app, settings.use_driver_color)?;
-        settings.player_name = Some(driver.name);
-        Some(path)
+        Some((target, driver))
     } else {
         None
     };
-    let mut args = start_args(&settings, &action, stream, mod_packs)?;
+    let mut args = start_args(
+        &settings,
+        &action,
+        stream,
+        mod_packs,
+        managed.as_ref().map(|(_, driver)| driver.name.as_str()),
+    )?;
+    let portrait = if let Some((target, driver)) = managed {
+        args.extend(["--account-id".into(), target.id]);
+        if !target.initialized {
+            args.push("--initialize-account".into());
+        }
+        Some(driver.sync_portrait(&app)?)
+    } else {
+        None
+    };
     let mods = mod_pack_args(&settings, &action);
     args.extend(extra);
     args.extend(sharing_args(&settings, &action));
@@ -992,7 +1021,18 @@ fn launch(
     // holds only `session` and `final`, and nothing it does depends on a
     // pipe this window owns.
     let mut child = command(&server.path);
+    child.env(
+        "AFTERHOURS_LAUNCHER_VERSION",
+        app.package_info().version.to_string(),
+    );
     if let Some(path) = portrait {
+        child.env(
+            "AFTERHOURS_DRIVER_NAME_FILE",
+            path.with_file_name("driver-name.txt"),
+        );
+        if let Some(identity) = crate::profiles::active(&app)? {
+            child.env("AFTERHOURS_LAUNCHER_PROFILE", identity.name);
+        }
         child.env("AFTERHOURS_PLAYER_AVATAR", path);
     } else {
         child.env_remove("AFTERHOURS_PLAYER_AVATAR");
@@ -1394,7 +1434,7 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(
-            start_args(&settings, "start", Stream::Api, true).unwrap(),
+            start_args(&settings, "start", Stream::Api, true, None).unwrap(),
             [
                 "start",
                 "--game-dir",
@@ -1406,7 +1446,7 @@ mod tests {
         );
         // A server without `mod-packs` would refuse the option: none is passed.
         assert_eq!(
-            start_args(&settings, "start", Stream::Api, false).unwrap(),
+            start_args(&settings, "start", Stream::Api, false, None).unwrap(),
             ["start", "--game-dir", "/g", "--api"]
         );
         assert_eq!(
@@ -1442,23 +1482,23 @@ mod tests {
         assert_eq!(Stream::offered(true, false), Stream::Events);
         assert_eq!(Stream::offered(false, false), Stream::Lines);
         assert_eq!(
-            start_args(&settings, "serve", Stream::Api, false).unwrap(),
+            start_args(&settings, "serve", Stream::Api, false, None).unwrap(),
             ["--data-dir", "/d", "serve", "--game-dir", "/g", "--api"]
         );
         assert_eq!(
-            start_args(&settings, "serve", Stream::Events, false).unwrap(),
+            start_args(&settings, "serve", Stream::Events, false, None).unwrap(),
             ["--data-dir", "/d", "serve", "--game-dir", "/g", "--events"]
         );
         assert_eq!(
-            start_args(&settings, "start", Stream::Lines, false).unwrap(),
+            start_args(&settings, "start", Stream::Lines, false, None).unwrap(),
             ["--data-dir", "/d", "start", "--game-dir", "/g"]
         );
         assert!(
-            !start_args(&settings, "setup", Stream::Api, false)
+            !start_args(&settings, "setup", Stream::Api, false, None)
                 .unwrap()
                 .contains(&"--json".to_owned())
         );
-        assert!(start_args(&Settings::default(), "serve", Stream::Api, false).is_err());
+        assert!(start_args(&Settings::default(), "serve", Stream::Api, false, None).is_err());
     }
 
     #[test]
@@ -1466,17 +1506,16 @@ mod tests {
         let settings = Settings {
             game_dir: Some(PathBuf::from("/g")),
             data_dir: Some(PathBuf::from("/d")),
-            player_name: Some("  Nova ".into()),
             first_run_done: true,
             ..Settings::default()
         };
         assert_eq!(global_args(&settings), ["--json", "--data-dir", "/d"]);
-        let args = session_args(&settings, "start").unwrap();
+        let args = session_args(&settings, "start", Some("  Nova ")).unwrap();
         assert_eq!(args, ["start", "--game-dir", "/g", "--player-name", "Nova"]);
         assert!(!args.contains(&"--server".to_owned()));
-        let check = session_args(&settings, "check").unwrap();
+        let check = session_args(&settings, "check", None).unwrap();
         assert_eq!(check, ["check", "--game-dir", "/g"]);
-        assert!(session_args(&Settings::default(), "serve").is_err());
+        assert!(session_args(&Settings::default(), "serve", None).is_err());
         assert_eq!(global_args(&Settings::default()), ["--json"]);
     }
 

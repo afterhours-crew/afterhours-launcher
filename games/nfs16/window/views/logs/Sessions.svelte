@@ -21,6 +21,8 @@
   import Row from "$lib/console/Row.svelte";
   import SwitchRow from "$lib/console/SwitchRow.svelte";
   import { formatCount, formatSaved } from "$lib/state/format";
+  import { pickFolder } from "$lib/api/tauri";
+  import { api } from "../../api/tauri";
   import { fileFacts, groupFiles, sessionLine, stateWords } from "../../state/logs";
   import { logView } from "../../state/logview.svelte";
   import { REDACTED, copyablePath, personalSource } from "../../state/privacy";
@@ -58,7 +60,16 @@
 
   /** A session's row description: its status line, its message, its warnings. */
   function about(s: SessionSummary): string {
-    return [sessionLine(s), s.message, ...s.warnings].filter(Boolean).join(" · ");
+    return [
+      s.profile_name ?? "Profile unknown",
+      s.build ?? "Build unknown",
+      sessionLine(s),
+      outcome(s),
+      s.message,
+      ...s.warnings,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
 
   const ICONS: Record<string, Icon> = {
@@ -101,6 +112,35 @@
     }
   }
 
+  let includeDumps = $state(false);
+  let exporting = $state(false);
+  $effect(() => {
+    void shown?.id;
+    includeDumps = false;
+  });
+  function outcome(run: SessionSummary) {
+    const code = run.game_exit_code;
+    if (code == null) return "Game outcome unknown";
+    if (code === 0) return "Game closed";
+    return code >>> 0 === 0xc0000005
+      ? "Game crash · 0xC0000005"
+      : "Game exit · 0x" + (code >>> 0).toString(16).toUpperCase().padStart(8, "0");
+  }
+  async function exportSelected() {
+    if (!shown || exporting) return;
+    const id = shown.id,
+      dumps = includeDumps;
+    exporting = true;
+    try {
+      const dir = await pickFolder("Save this session report");
+      if (dir) note = { kind: "done", text: "Saved " + (await api.exportSession(id, dir, dumps)) };
+    } catch (e) {
+      note = { kind: "warn", text: String(e) };
+    } finally {
+      exporting = false;
+      includeDumps = false;
+    }
+  }
   async function openFolder() {
     if (!shown) return;
     note = null;
@@ -147,6 +187,9 @@
   <InfoRow label="Result">
     <span class="status">{@render dot(shown.state)}{sessionLine(shown)}</span>
   </InfoRow>
+  <InfoRow label="Game" value={outcome(shown)} />
+  <InfoRow label="Profile" value={shown.profile_name ?? "Unknown"} />
+  <InfoRow label="Server build" value={shown.build ?? "Unknown"} />
   <div class="buttons">
     <Button label="Newer Session" disabled={index <= 0} onclick={() => step(-1)} />
     <Button label="Older Session" disabled={index >= count - 1} onclick={() => step(1)} />
@@ -186,7 +229,7 @@
           .join(', ')}"
       />
     {:else}
-      <InfoRow label="Game Crashes" value="None this session" />
+      <InfoRow label="Crash dumps" value="None recorded" />
     {/if}
   {/if}
 
@@ -249,7 +292,19 @@
     description="Copied paths show {REDACTED}. Applies to everything Logs copies."
     bind:checked={app.hideUserName}
   />
+  {#if !app.settings.server && crashes?.length}
+    <SwitchRow
+      label="Include memory dumps in this export"
+      description="Dumps from this time window can contain personal data."
+      bind:checked={includeDumps}
+    />
+  {/if}
   <div class="buttons">
+    {#if !app.settings.server}<Button
+        label="Export this session"
+        disabled={exporting}
+        onclick={exportSelected}
+      />{/if}
     <Button label="Open Folder" disabled={!shown} onclick={openFolder} />
   </div>
   {#if note}<Notice kind={note.kind}>{note.text}</Notice>{/if}

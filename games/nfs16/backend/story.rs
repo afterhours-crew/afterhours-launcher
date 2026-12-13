@@ -5,7 +5,7 @@
 //! Checkpoint commands delegate ownership, backups and save writes to the server.
 use super::{cli, server, settings::Settings};
 use std::time::Duration;
-use tauri::State;
+use tauri::Manager;
 
 fn decimal(value: &str) -> bool {
     value.parse::<u64>().is_ok_and(|v| v.to_string() == value)
@@ -78,13 +78,16 @@ async fn run(args: Vec<String>) -> Result<cli::CliResult, String> {
 }
 #[tauri::command]
 pub async fn story_preview(
-    state: State<'_, super::AppState>,
+    app: tauri::AppHandle,
     account_id: String,
     target: String,
     starter: Option<String>,
     restart: Option<bool>,
 ) -> Result<cli::CliResult, String> {
-    let settings = super::reads::settings_of(&state);
+    let settings = app.state::<super::AppState>().settings();
+    if settings.server.is_none() && super::profile::saved_account(&app, &settings)? != account_id {
+        return Err("The displayed career changed. Reopen Story.".into());
+    }
     run(arguments(
         &settings,
         &account_id,
@@ -97,7 +100,7 @@ pub async fn story_preview(
 }
 #[tauri::command]
 pub async fn story_apply(
-    state: State<'_, super::AppState>,
+    app: tauri::AppHandle,
     account_id: String,
     target: String,
     expected_generation: String,
@@ -105,7 +108,10 @@ pub async fn story_apply(
     starter: Option<String>,
     restart: Option<bool>,
 ) -> Result<cli::CliResult, String> {
-    let settings = super::reads::settings_of(&state);
+    let settings = app.state::<super::AppState>().settings();
+    if settings.server.is_none() && super::profile::saved_account(&app, &settings)? != account_id {
+        return Err("The displayed career changed. Reopen Story.".into());
+    }
     run(arguments(
         &settings,
         &account_id,
