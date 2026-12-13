@@ -1,7 +1,7 @@
 {
   "name": "afterhours-2015-launcher",
   "private": true,
-  "version": "0.6.4",
+  "version": "0.6.3",
   "description": "A launcher for recomped and preserved games and their custom servers",
   "license": "MPL-2.0",
   "type": "module",
