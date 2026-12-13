@@ -39,6 +39,21 @@ function Open-TestProfile([string]$Folder) {
     }
 }
 
+# WebView2 can briefly retain handles to its private data after the parent
+# process exits. Require a real rename so the original path is unavailable.
+function Move-ClosedLauncher([string]$Source, [string]$Destination) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    while ($true) {
+        try {
+            [IO.Directory]::Move($Source, $Destination)
+            return
+        } catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) { throw }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
 $legacy = Join-Path $env:LOCALAPPDATA 'Afterhours Launcher'
 $installed = Join-Path $env:LOCALAPPDATA 'Afterhours'
 $first = Join-Path $env:RUNNER_TEMP 'storage-portable'
@@ -65,7 +80,7 @@ if ($zip.Count -ne 1) { throw 'Expected one portable archive.' }
 Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $first
 Open-TestProfile $installed
 Open-TestProfile $first
-Move-Item -LiteralPath $first -Destination $moved
+Move-ClosedLauncher $first $moved
 Move-Item -LiteralPath $legacy -Destination (Join-Path $env:RUNNER_TEMP 'archived launcher data')
 Move-Item -LiteralPath $career -Destination (Join-Path $env:RUNNER_TEMP 'archived career')
 Open-TestProfile $moved
