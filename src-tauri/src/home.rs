@@ -1,239 +1,188 @@
-// This Source Code Form is subject to the terms of the Mozilla Public
-// License, v. 2.0. If a copy of the MPL was not distributed with this
-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
-
-//! The launcher's one folder for what it keeps (docs/GAME-MODULES.md):
-//! its settings and window state, each game's files under `games/<id>/`,
-//! components' downloads and the webview's own data.
-//!
-//! `app > appDirectoriesOverride` in tauri.conf.json makes Tauri's config,
-//! data and local data folders all this one, so everything that asks Tauri
-//! for a folder gets it. Launchers before it kept config in the roaming
-//! profile and data in the local one, each named after the identifier;
-//! [`move_in`] brings what they left into this folder before the window
-//! starts.
-
-use std::path::{Path, PathBuf};
+//! One installation owns one movable directory. Publish a first import before
+//! Tauri starts any plugin or webview. A published directory always wins.
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 use tauri::utils::config::AppDirectoriesOverride;
 
-/// The variable `appDirectoriesOverride` starts with: the local data folder.
-const LOCAL_DATA: &str = "$LOCALDATA";
+pub const DIRECTORY: &str = "AfterhoursData";
 
-/// The launcher's folder as `config` names it: `$LOCALDATA/<name>`, in the
-/// user's local data folder. `None` when the config names none, or names it
-/// some other way.
-pub fn dir(config: &tauri::Config) -> Option<PathBuf> {
-    let Some(AppDirectoriesOverride::Root(root)) = &config.app.app_directories_override else {
-        return None;
-    };
-    let name = root.strip_prefix(LOCAL_DATA).ok()?;
-    if name.as_os_str().is_empty() {
-        return None;
+/// The config's pre-0.6.5 distribution-specific data root, then the earlier
+/// split config/data locations. A preview never imports the normal launcher.
+fn legacy_homes(config: &tauri::Config) -> Vec<PathBuf> {
+    let mut homes = Vec::new();
+    if let Some(AppDirectoriesOverride::Root(path)) = &config.app.app_directories_override
+        && let Ok(name) = path.strip_prefix("$LOCALDATA")
+        && let Some(local) = dirs::data_local_dir()
+    {
+        homes.push(local.join(name));
     }
-    Some(dirs::data_local_dir()?.join(name))
-}
-
-/// Where launchers before the one folder kept things, for `identifier`:
-/// Tauri's own config and local data folders, which may be one.
-pub fn earlier(identifier: &str) -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for base in [dirs::config_dir(), dirs::data_local_dir()]
+    for dir in [dirs::config_dir(), dirs::data_local_dir()]
         .into_iter()
         .flatten()
     {
-        let dir = base.join(identifier);
-        if !found.contains(&dir) {
-            found.push(dir);
+        let path = dir.join(&config.identifier);
+        if !homes.contains(&path) {
+            homes.push(path);
         }
     }
-    found
+    homes
 }
 
-/// Move everything in `old` into `home`, folder by folder, and remove `old`
-/// once it is empty. What `home` already has is kept: an old file of the
-/// same name stays where it was. What cannot be moved stays where it was
-/// too, and is named in the result. Nothing is ever deleted that was not
-/// moved first.
-pub fn move_in(home: &Path, old: &Path) -> Vec<String> {
-    let mut problems = Vec::new();
-    if old == home || !old.is_dir() {
-        return problems;
+pub(crate) fn prepare(config: &tauri::Config) -> Result<PathBuf, String> {
+    let exe = tauri::process::current_binary(&tauri::Env::default()).map_err(|e| e.to_string())?;
+    let mut install = exe.parent().ok_or("Missing launcher directory.")?;
+    // The distributed macOS executable lives inside a signed application bundle.
+    if cfg!(target_os = "macos")
+        && install.ends_with("Contents/MacOS")
+        && let Some(bundle) = install.ancestors().nth(2)
+        && bundle.extension().is_some_and(|ext| ext == "app")
+    {
+        install = bundle.parent().ok_or("Missing application directory.")?;
     }
-    if let Err(e) = std::fs::create_dir_all(home) {
-        problems.push(format!("{}: {e}", home.display()));
-        return problems;
-    }
-    for entry in read(old, &mut problems) {
-        merge(
-            &entry,
-            &home.join(entry.file_name().unwrap_or_default()),
-            &mut problems,
-        );
-    }
-    // Only when nothing is left in it.
-    let _ = std::fs::remove_dir(old);
-    problems
+    prepare_in(install, &legacy_homes(config), &config.identifier, crate::games::storage_adapters())
+        .map_err(|e| format!("Cannot prepare launcher storage in {}. Close older launchers and local servers, and check the folder is writable. {e}", install.display()))
 }
 
-fn read(dir: &Path, problems: &mut Vec<String>) -> Vec<PathBuf> {
-    match std::fs::read_dir(dir) {
-        Ok(entries) => entries.flatten().map(|entry| entry.path()).collect(),
-        Err(e) => {
-            problems.push(format!("{}: {e}", dir.display()));
-            Vec::new()
+fn ordinary(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
         }
+    }
+    meta.is_dir() || meta.is_file()
+}
+
+fn exists(path: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if ordinary(&meta) => Ok(true),
+        Ok(_) => Err(io::Error::other(format!(
+            "Unsupported linked or special file: {}",
+            path.display()
+        ))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
     }
 }
 
-fn merge(from: &Path, to: &Path, problems: &mut Vec<String>) {
-    let Ok(kind) = std::fs::symlink_metadata(from) else {
-        return;
-    };
-    if std::fs::symlink_metadata(to).is_err() {
-        if std::fs::rename(from, to).is_ok() {
-            return;
-        }
-        // Another volume: a file is copied, then the old one removed.
-        if kind.is_file() && std::fs::copy(from, to).is_ok() {
-            if std::fs::remove_file(from).is_err() {
-                problems.push(format!("{}: copied, but the old one stays", from.display()));
-            }
-            return;
-        }
-        if !kind.is_dir() || std::fs::create_dir(to).is_err() {
-            problems.push(format!("{}: could not be moved", from.display()));
-            return;
-        }
-    }
-    if kind.is_dir() && to.is_dir() {
-        for entry in read(from, problems) {
-            merge(
-                &entry,
-                &to.join(entry.file_name().unwrap_or_default()),
-                problems,
-            );
-        }
-        let _ = std::fs::remove_dir(from);
-    }
-    // A file both have: the one in the launcher's folder is kept.
+/// Copy only ordinary files and directories into an unpublished staging tree.
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    copy_selected(from, to, &|_| false)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("afterhours-home-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+fn copy_selected(from: &Path, to: &Path, skip: &impl Fn(&Path) -> bool) -> io::Result<()> {
+    if exists(from)? && from.is_dir() {
+        let parent = to
+            .ancestors()
+            .find(|p| p.exists())
+            .ok_or_else(|| io::Error::other("Missing import directory"))?;
+        if parent.canonicalize()?.starts_with(from.canonicalize()?) {
+            return Err(io::Error::other(format!(
+                "Choose a launcher folder outside the old data at {}.",
+                from.display()
+            )));
+        }
     }
+    copy_filtered(from, to, skip)
+}
 
-    fn put(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
+fn copy_filtered(from: &Path, to: &Path, skip: &impl Fn(&Path) -> bool) -> io::Result<()> {
+    if skip(from) || !exists(from)? {
+        return Ok(());
     }
-
-    fn text(path: &Path) -> String {
-        std::fs::read_to_string(path).unwrap()
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_filtered(&entry.path(), &to.join(entry.file_name()), skip)?;
+        }
+    } else if !to.try_exists()? {
+        fs::create_dir_all(
+            to.parent()
+                .ok_or_else(|| io::Error::other("Missing destination"))?,
+        )?;
+        fs::copy(from, to)?;
     }
+    Ok(())
+}
 
-    #[test]
-    fn the_config_names_one_folder_in_the_local_data_folder() {
-        let config: tauri::Config =
-            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
-        let home = dir(&config).unwrap();
-        assert_eq!(
-            home,
-            dirs::data_local_dir().unwrap().join("Afterhours Launcher")
-        );
-        assert!(!earlier(&config.identifier).contains(&home));
+pub struct LegacyProfile<'a> {
+    pub id: u32,
+    pub identifier: &'a str,
+    pub homes: &'a [PathBuf],
+    pub settings: &'a Path,
+    pub assigned: Option<&'a crate::profiles::saves::SaveTarget>,
+}
 
-        let other = |value: serde_json::Value| {
-            let mut config = config.clone();
-            config.app.app_directories_override = serde_json::from_value(value).unwrap();
-            dir(&config)
-        };
-        assert_eq!(other(serde_json::json!("$CONFIG/Afterhours")), None);
-        assert_eq!(other(serde_json::json!("$LOCALDATA")), None);
-        assert_eq!(other(serde_json::json!({"config": "$LOCALDATA/x"})), None);
-        assert_eq!(other(serde_json::Value::Null), None);
+/// Games interpret their former data layout. The shell supplies every
+/// destination, controls publication, and owns the save assignment registry.
+pub trait GameStorageAdapter {
+    fn id(&self) -> &'static str;
+    /// Legacy subdirectory under a profile's games/<id>/ owned by this adapter.
+    fn legacy_data_subdirectory(&self) -> Option<&'static str> {
+        None
     }
+    fn import(&self, profile: &LegacyProfile<'_>, destination: &Path) -> Result<(), String>;
+}
 
-    #[test]
-    fn an_earlier_launchers_folders_move_into_the_one_folder() {
-        let root = scratch("move");
-        let (config, local, home) = (root.join("Roaming"), root.join("Local"), root.join("Home"));
-        put(&config.join("settings.json"), "settings");
-        put(&config.join("window.json"), "window");
-        put(&config.join("games/racer/servers.json"), "paired");
-        put(&config.join("games/racer/servers/this-pc.log"), "log");
-        put(&local.join("games/racer/server/active.json"), "active");
-        put(
-            &local.join("games/racer/server/v0.5.1/Server.exe"),
-            "program",
-        );
-        put(
-            &local.join("EBWebView/Default/Local Storage/x"),
-            "sound off",
-        );
-
-        assert!(move_in(&home, &config).is_empty());
-        assert!(move_in(&home, &local).is_empty());
-
-        for (path, expected) in [
-            ("settings.json", "settings"),
-            ("window.json", "window"),
-            ("games/racer/servers.json", "paired"),
-            ("games/racer/servers/this-pc.log", "log"),
-            ("games/racer/server/active.json", "active"),
-            ("games/racer/server/v0.5.1/Server.exe", "program"),
-            ("EBWebView/Default/Local Storage/x", "sound off"),
+pub(crate) fn prepare_in(
+    install: &Path,
+    old: &[PathBuf],
+    identifier: &str,
+    games: &[&dyn GameStorageAdapter],
+) -> Result<PathBuf, String> {
+    let home = install.join(DIRECTORY);
+    let io = |e: io::Error| e.to_string();
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(install.join(".afterhours-storage.lock"))
+        .map_err(io)?;
+    lock.lock().map_err(io)?;
+    if exists(&home).map_err(io)? {
+        // Check writability even on a copied or read-only installation.
+        tempfile::NamedTempFile::new_in(&home).map_err(io)?;
+        return Ok(home);
+    }
+    let stage = tempfile::Builder::new()
+        .prefix(".afterhours-import-")
+        .tempdir_in(install)
+        .map_err(io)?;
+    for legacy in old {
+        if !exists(legacy).map_err(io)? {
+            continue;
+        }
+        // Some installers occupied the same directory as the old data.
+        // Import launcher-owned entries only, never the surrounding install.
+        for name in [
+            "settings.json",
+            "profiles.json",
+            "game-saves.json",
+            "window.json",
+            "games",
+            "profiles",
+            "servers.json",
+            "servers",
+            "diagnostics",
+            "support-reports",
+            "EBWebView",
         ] {
-            assert_eq!(text(&home.join(path)), expected, "{path}");
+            copy_selected(&legacy.join(name), &stage.path().join(name), &|p| {
+                // A game copies its persistent data under its writer lock.
+                games.iter().any(|adapter| {
+                    adapter.legacy_data_subdirectory().is_some_and(|name| {
+                        p.ends_with(Path::new("games").join(adapter.id()).join(name))
+                    })
+                })
+            })
+            .map_err(|e| format!("{}: {e}", legacy.join(name).display()))?;
         }
-        assert!(
-            !config.exists() && !local.exists(),
-            "the old folders are gone"
-        );
-
-        // Again, with nothing left to move: nothing changes.
-        assert!(move_in(&home, &config).is_empty());
-        assert_eq!(text(&home.join("settings.json")), "settings");
-        std::fs::remove_dir_all(root).unwrap();
     }
-
-    #[test]
-    fn what_the_one_folder_has_is_kept_and_the_old_copy_left() {
-        let root = scratch("keep");
-        let (old, home) = (root.join("old"), root.join("home"));
-        put(&old.join("settings.json"), "old");
-        put(&old.join("games/racer/servers.json"), "old list");
-        put(&old.join("games/racer/notes.txt"), "moved");
-        put(&home.join("settings.json"), "new");
-        put(&home.join("games/racer/servers.json"), "new list");
-
-        assert!(move_in(&home, &old).is_empty());
-        assert_eq!(text(&home.join("settings.json")), "new");
-        assert_eq!(text(&home.join("games/racer/servers.json")), "new list");
-        assert_eq!(text(&home.join("games/racer/notes.txt")), "moved");
-        // Nothing of the old one is lost: what was not moved is still there.
-        assert_eq!(text(&old.join("settings.json")), "old");
-        assert_eq!(text(&old.join("games/racer/servers.json")), "old list");
-        assert!(!old.join("games/racer/notes.txt").exists());
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn no_earlier_folder_or_the_same_folder_is_nothing_to_do() {
-        let root = scratch("none");
-        let home = root.join("home");
-        assert!(move_in(&home, &root.join("missing")).is_empty());
-        assert!(!home.exists());
-        put(&home.join("settings.json"), "kept");
-        assert!(move_in(&home, &home).is_empty());
-        assert_eq!(text(&home.join("settings.json")), "kept");
-        std::fs::remove_dir_all(root).unwrap();
-    }
+    crate::profiles::saves::import(stage.path(), old, identifier, games)?;
+    fs::rename(stage.path(), &home).map_err(io)?;
+    Ok(home)
 }

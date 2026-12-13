@@ -138,6 +138,9 @@ jobs:
       - name: Migrate the published legacy installation on the disposable runner
         shell: pwsh
         run: ./scripts/Test-InstallerMigration.ps1 -InstallerDirectory src-tauri/target/release/bundle/nsis -OutputDirectory "${{ runner.temp }}/installer-migration"
+      - name: Reopen the same profile from installed and relocated portable copies
+        shell: pwsh
+        run: ./scripts/Test-ContainedStorage.ps1 -PortableDirectory "${{ runner.temp }}/portable"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

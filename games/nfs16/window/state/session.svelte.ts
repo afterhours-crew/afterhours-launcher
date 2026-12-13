@@ -132,9 +132,6 @@ export class Session {
     if (!inTauri) {
       if (sampleMode) {
         this.info = await sampleInfo();
-        // As the desktop window reports it: the launcher's folder is the game folder.
-        const inFolder = this.info.game_in_launcher_folder;
-        if (inFolder) this.settings = { ...this.settings, game_dir: inFolder };
         // `?sample&hosting`: a serve session this window started.
         this.status = await sampleStatus();
         this.running = this.status !== null;
@@ -251,7 +248,7 @@ export class Session {
 
   /** Whether opening the launcher starts this PC's own server. */
   private hostsOnOpen(): boolean {
-    const game = this.info?.game_in_launcher_folder ?? this.settings.game_dir;
+    const game = this.settings.game_dir;
     return (
       this.settings.first_run_done &&
       Boolean(game) &&

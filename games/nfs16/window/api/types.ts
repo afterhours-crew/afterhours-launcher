@@ -194,8 +194,6 @@ export interface ServerInfo {
 export interface GameInfo {
   server: ServerInfo;
   data_dir: string | null;
-  /** The launcher's own folder when it holds the game: then the game folder in use. */
-  game_in_launcher_folder: string | null;
 }
 
 export type Folder = "data" | "session" | "backups";

@@ -76,22 +76,28 @@ pub fn legacy_copies(dir: &Path) -> Vec<components::registry::Legacy> {
     let own_dir = own.parent().map(Path::to_path_buf).unwrap_or_default();
     let notices = dir.join("afterhours-server");
     let known = Some((PINNED_TAG.to_owned(), PINNED_SHA256.to_owned()));
-    let tidy = vec![dir.join("games").join(super::ID), dir.join("games")];
-    let beside = |name: String| components::registry::Legacy {
-        program: dir.join(&name),
-        notice_dirs: vec![notices.clone()],
-        remove: vec![dir.join(&name), notices.clone()],
-        tidy: Vec::new(),
-        known: known.clone(),
-    };
-    vec![
+    let legacy = |program: PathBuf, notice_dir: &Path, tidy: Vec<PathBuf>| {
+        let mut remove = vec![program.clone(), notice_dir.join("build-info.json")];
+        remove.extend(package().notices.iter().map(|name| notice_dir.join(name)));
         components::registry::Legacy {
-            program: own,
-            notice_dirs: vec![own_dir.clone()],
-            remove: vec![own_dir],
+            program,
+            notice_dirs: vec![notice_dir.to_owned()],
+            remove,
             tidy,
             known: known.clone(),
-        },
+        }
+    };
+    let beside = |name: String| legacy(dir.join(name), &notices, vec![notices.clone()]);
+    vec![
+        legacy(
+            own,
+            &own_dir,
+            vec![
+                own_dir.clone(),
+                dir.join("games").join(super::ID),
+                dir.join("games"),
+            ],
+        ),
         beside(bundled_file_name()),
         beside(format!("Afterhours{}", std::env::consts::EXE_SUFFIX)),
     ]

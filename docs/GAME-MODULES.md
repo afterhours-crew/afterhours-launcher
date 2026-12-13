@@ -111,38 +111,42 @@ stays and still runs until a download replaces it.
 
 ## Where the launcher keeps things
 
-Three places, each with one owner:
+The installed executable and the portable executable use the same layout.
 
-```
-<launcher folder>/                   the program (the installer's; replaced by updates)
+```text
+<launcher folder>/
   Afterhours2015Launcher.exe
-
-<local data>/Afterhours Launcher/    everything the launcher keeps
-  profiles.json                      local identities and the last active profile
-  settings.json                      launcher settings and the first profile's game settings
-  profiles/<profile-id>/             additional profiles' settings.json and games/<id>/
-  window.json                        the window's size and place
-  games/<id>/                        each game's own files (Need for Speed: servers.json,
-                                     servers/ logs) and its components: its server
-    <component>/active.json, <tag>/  the release in use and the one before it
-  EBWebView/                         the webview's data (Windows)
-
-<a server's data folder>             the server's own (saves, backups); the
-                                     launcher reads it and backs saves up there
+  AfterhoursData/
+    profiles.json                      identities, portraits and selected profile
+    game-saves.json                    game and profile bindings with relative paths
+    settings.json, window.json         preferences and window position
+    games/<id>/<component>/<tag>/      shared component versions and notices
+    games/<id>/data/                   first profile's persistent game data
+    profiles/<id>/games/<game>/data/   additional profiles' persistent game data
+    diagnostics/, support-reports/     local logs and support exports
+    EBWebView/                         Windows webview state
 ```
 
-`<local data>` is `%LOCALAPPDATA%` on Windows, `~/Library/Application
-Support` on macOS and `~/.local/share` on Linux. The folder is named once,
-in tauri.conf.json (`app > appDirectoriesOverride`), so everything that
-asks Tauri for a config or data folder gets this one (`src-tauri/src/home.rs`).
-Taking a game out leaves its `games/<id>/` behind; nothing deletes it.
+The shell sets Tauri's config and local data root before plugins and windows start.
+The updater uses the installed/portable marker independently. The selected game
+installation is an input to its adapter. Game setup never selects an install
+because the launcher happens to be next to its executable.
 
-Launchers before the one folder kept config in the roaming profile and data
-in the local one, each named after the identifier. Before the window
-starts, the launcher moves what they left into its folder, merging folder
-by folder; a file the new folder already has is kept and the old copy left
-where it was. The prologue preview has its own folder (`Afterhours Prologue
-Preview`), and its server data is under `games/nfs16/server-data` there.
+**Adding a game.** Export a `Storage` adapter implementing `home::GameStorageAdapter`.
+`pnpm games` registers it. Its `import` method receives the old distribution's
+homes, the profile ID, the staged settings file, any prior save assignment, and
+a shell-owned destination. A game with no earlier data returns success. A game
+with legacy data identifies its owned files, holds its writer lock while copying,
+and checks the assigned identity. It can declare its former profile data
+subdirectory so the generic copier leaves those files to the adapter.
+
+The shell serializes the first import and publishes one completed directory. A
+failed import can be retried from the old copy. Once present, the portable
+directory takes precedence over any local profile or component history on another PC.
+To use the data at runtime, obtain `for_game(app, ID)?.data_directory` on startup.
+Pass that path to the backend for reads, writes, backups and sessions. Save only
+user selections such as the installed game location. The shell resolves the
+absolute path for each run.
 
 ## What the shell provides, and what a game may use
 
@@ -195,7 +199,7 @@ changes nothing:
   installed). Nothing ever goes back to an older release on its own.
 
 A release that passed is unpacked in the component's store
-(`<local data>/games/<id>/<component>/<tag>/`) and used once it is made the
+(`<launcher folder>/AfterhoursData/games/<id>/<component>/<tag>/`) and used once it is made the
 active one. The release in use before stays beside it: a switch whose new
 release does not start goes back to it. Older ones are removed.
 
@@ -271,7 +275,7 @@ steps outside it.
 **What the launcher does with it, for every component**
 
 - Backend (`src-tauri/src/components.rs`, `components/registry.rs`): the
-  store at `<launcher folder>/games/<game>/<component>/`, taking over
+  store at `<launcher folder>/AfterhoursData/games/<game>/<component>/`, taking over
   earlier copies, and the commands `components_installed`, `component_info`,
   `component_check`, `component_download` (progress as `component-progress`
   events), `component_activate` and `component_revert` (both refused while
@@ -332,7 +336,7 @@ The shell owns the chosen profile, its stable numeric ID, its current display na
 
 Use `activeProfile()` in a Svelte derived value. On the backend implement `crate::profiles::GameProfileAdapter` for the game's settings type, then call `settings.active_player(app)?` at the point of use. Keep only game preferences in settings. NFS truncates the current name to its wire limits and materialises a profile-local name and 256×256 PNG for the local server. A later connection picks up edits. A remote game obtains its identity from the chosen host.
 
-`crate::profiles::for_game(app, ID)?` provides the game's settings and profile-local directory. `crate::profiles::saves::resolve(app, ID, &directory, provision, inspect)` returns an optional `SaveTarget { id, directory, initialized }`. Pass `false` for inspection and `true` when starting or setting up a local game. The callback receives the assigned ID, if any. Report the exact existing save, absence, or an actionable error. For migration only, a game may return its verified legacy selection when there is no assignment. An ambiguous legacy directory requires recovery. The registry rejects an already claimed directory or career and publishes new reservations atomically before initialisation. Retry a reservation using the same ID. A missing previously initialised career requires recovery.
+`crate::profiles::for_game(app, ID)?` provides the game's settings and profile-local directory. `crate::profiles::saves::resolve(app, ID, provision, inspect)` returns an optional `SaveTarget { id, directory, initialized }`. Pass `false` for inspection and `true` when starting or setting up a local game. The callback receives the current data directory and the assigned ID, if any. Report the exact existing save, absence, or an actionable error. For migration only, a game may return its verified legacy selection when there is no assignment. An ambiguous legacy directory requires recovery. The registry rejects an already claimed directory or career and publishes new reservations atomically before initialisation. Retry a reservation using the same ID. A missing previously initialised career requires recovery.
 
 Pass the target explicitly to every operation that reads, starts or changes the game. Creation is permitted only for an uninitialised reservation. An adapter may represent the ID in its own save format. The server validates the assignment and owns all game-specific rules, including the writer lock and the transaction that replaces progress. The shell can be closed while the game runs.
 
@@ -342,8 +346,8 @@ Expose `GameModule.savedData` for a local save. Its `GameSaveData` supplies the 
 
 Open reveals the selected save's folder. Copy creates a self-contained snapshot. Restore lets the player choose a copy and shows its source in the confirmation. The backend accepts only a validated copy for the assigned career. Reset installs the game's full starting progress under that same identity. For either replacement, confirm the player and game, acquire exclusive ownership, recheck the displayed revision, create a recoverable copy, and commit all progression together. Return the recovery location and refresh the view. The NFS adapter accepts its 0.6.3 standalone backup folders. A launcher-owned private idle host can release its writer for maintenance. Active games and shared or foreign hosts require the player to resolve the conflict.
 
-The first identity inherits existing game settings and directories. A game that already
-stored files elsewhere can use `profile.inherits_installation` to preserve those paths.
+The first identity inherits existing game settings and imported progress. The storage
+adapter imports any legacy data before that profile is opened.
 Only the game that predates module support passes `true` to read old top-level settings.
 Additional identities get distinct storage for every game. Removing an identity retires
 its ID and keeps its files on disk. Components, launcher updates and consent remain shared.

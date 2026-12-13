@@ -59,9 +59,9 @@ function simulated(): Backend {
         installed_utc: in_use ? "2026-12-11T09:30:00Z" : null,
         previous: in_use === next ? "v0.5.0" : null,
         program: in_use
-          ? `C:\\Users\\Driver\\AppData\\Local\\Afterhours Launcher\\games\\${game}\\${source.id}\\${in_use}\\Afterhours2015Server.exe`
+          ? `C:\\Afterhours\\AfterhoursData\\games\\${game}\\${source.id}\\${in_use}\\Afterhours2015Server.exe`
           : null,
-        folder: `C:\\Users\\Driver\\AppData\\Local\\Afterhours Launcher\\games\\${game}\\${source.id}`,
+        folder: `C:\\Afterhours\\AfterhoursData\\games\\${game}\\${source.id}`,
         updatable: source.publicKey !== null,
         key_id: source.publicKey ? "7B0BCAB0C98BA6E3" : null,
         releases: source.releases,

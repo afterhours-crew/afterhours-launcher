@@ -85,7 +85,7 @@ pub async fn story_preview(
     restart: Option<bool>,
 ) -> Result<cli::CliResult, String> {
     let settings = app.state::<super::AppState>().settings();
-    if settings.server.is_none() && super::profile::saved_account(&app, &settings)? != account_id {
+    if settings.server.is_none() && super::profile::saved_account(&app)? != account_id {
         return Err("The displayed career changed. Reopen Story.".into());
     }
     run(arguments(
@@ -109,7 +109,7 @@ pub async fn story_apply(
     restart: Option<bool>,
 ) -> Result<cli::CliResult, String> {
     let settings = app.state::<super::AppState>().settings();
-    if settings.server.is_none() && super::profile::saved_account(&app, &settings)? != account_id {
+    if settings.server.is_none() && super::profile::saved_account(&app)? != account_id {
         return Err("The displayed career changed. Reopen Story.".into());
     }
     run(arguments(

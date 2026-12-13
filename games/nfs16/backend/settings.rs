@@ -8,18 +8,16 @@
 //! `crate::settings`); a file from before games had modules held these at
 //! its top, and is read as such. A missing or damaged slice yields defaults.
 
-use super::detect::{GameFolder, GameSource};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, State};
+use std::path::PathBuf;
+use tauri::{AppHandle, State};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Installed Need for Speed (2015) directory.
     pub game_dir: Option<PathBuf>,
-    /// Data directory; `None` means the server's own default
-    /// (`%LOCALAPPDATA%\Afterhours2015` on Windows).
+    /// Resolved from the bound profile at startup. Older files may name a legacy location.
     pub data_dir: Option<PathBuf>,
     /// The first-run wizard has been completed once.
     pub first_run_done: bool,
@@ -90,7 +88,7 @@ pub fn set_sharing(
     };
     write(&app, &next)?;
     *current = next;
-    Ok(effective(&current, &state.game_folder(&current)))
+    Ok(current.clone())
 }
 
 /// The API address and token the launcher gives its own server.
@@ -151,66 +149,11 @@ pub struct RemoteServer {
 /// defaults. The game was the launcher's only one before games had modules,
 /// so an older file's top-level settings are its own.
 pub fn load(app: &AppHandle) -> Result<Settings, Box<dyn std::error::Error>> {
-    let stored: Settings = crate::profiles::for_game(app, super::ID)?.load_settings(true);
-    Ok(for_profile(app, stored)?)
-}
-
-/// A preview installation's own server data: in this game's folder of the
-/// launcher's folder.
-pub(crate) fn preview_data(home: &Path) -> PathBuf {
-    home.join("games").join(super::ID).join("server-data")
-}
-
-/// Where earlier previews kept their server data: `server` in their local
-/// data folder, which the launcher's folder took over ([`crate::home`]).
-fn earlier_preview_data(home: &Path, identifier: &str) -> Vec<PathBuf> {
-    std::iter::once(home.to_path_buf())
-        .chain(crate::home::earlier(identifier))
-        .map(|dir| dir.join("server"))
-        .collect()
-}
-
-/// Move an earlier preview's server data into this game's folder, before
-/// its settings are read. Nothing to do for other installations.
-pub(crate) fn move_preview_data(home: &Path, identifier: &str) -> Vec<String> {
-    if identifier != crate::settings::PREVIEW_IDENTIFIER {
-        return Vec::new();
-    }
-    crate::home::move_in(&preview_data(home), &home.join("server"))
-}
-
-/// A preview installation has its own Tauri identifier and server data. Never
-/// fall back to the production server directory when its settings are absent.
-/// One saved where an earlier preview kept it is where it is now.
-fn for_distribution(mut settings: Settings, identifier: &str, home: &Path) -> Settings {
-    if identifier == crate::settings::PREVIEW_IDENTIFIER {
-        let moved = earlier_preview_data(home, identifier);
-        if settings
-            .data_dir
-            .as_ref()
-            .is_none_or(|dir| moved.contains(dir))
-        {
-            settings.data_dir = Some(preview_data(home));
-        }
-    }
-    settings
-}
-
-/// A secondary profile starts with its own local career even when its game
-/// settings are fresh. An explicitly chosen data folder survives a restart.
-fn for_profile(app: &AppHandle, mut settings: Settings) -> Result<Settings, String> {
     let profile = crate::profiles::for_game(app, super::ID)?;
-    if !profile.inherits_installation {
-        settings
-            .data_dir
-            .get_or_insert_with(|| profile.directory.join("server-data"));
-        return Ok(settings);
-    }
-    Ok(for_distribution(
-        settings,
-        &app.config().identifier,
-        &app.path().app_local_data_dir().map_err(|e| e.to_string())?,
-    ))
+    Ok(Settings {
+        data_dir: Some(profile.data_directory.clone()),
+        ..profile.load_settings(true)
+    })
 }
 
 /// An earlier launcher kept the Discord opt-in in this game's settings; the
@@ -237,31 +180,10 @@ pub(crate) fn move_discord_consent(app: &AppHandle, settings: &Settings) {
 
 /// Save this game's settings as its slice of the launcher's settings file.
 pub(crate) fn write(app: &AppHandle, settings: &Settings) -> Result<(), String> {
-    crate::profiles::for_game(app, super::ID)?.save_settings(settings)
-}
-
-/// The settings in use: the game folder is the one `folder` decided
-/// ([`detect::game_folder`]), so while the launcher sits in the game folder
-/// that folder is used, whatever is saved.
-pub fn effective(stored: &Settings, folder: &GameFolder) -> Settings {
-    Settings {
-        game_dir: folder.path.clone(),
-        ..stored.clone()
-    }
-}
-
-/// What to save from the window's `incoming` settings. While the launcher
-/// sits in the game folder the window cannot choose another one, and the
-/// saved game folder is kept as it was for when the launcher runs from
-/// elsewhere again.
-pub fn to_store(incoming: Settings, stored: &Settings, folder: &GameFolder) -> Settings {
-    match folder.source {
-        GameSource::LauncherFolder => Settings {
-            game_dir: stored.game_dir.clone(),
-            ..incoming
-        },
-        GameSource::Settings | GameSource::None => incoming,
-    }
+    crate::profiles::for_game(app, super::ID)?.save_settings(&Settings {
+        data_dir: None,
+        ..settings.clone()
+    })
 }
 
 #[tauri::command]
@@ -280,25 +202,15 @@ pub fn save_settings(
         .lock()
         .map_err(|_| "settings state poisoned")?;
     // The window never chooses this PC's API; keep the launcher's own.
-    let settings = Settings {
+    let stored = Settings {
+        data_dir: current.data_dir.clone(),
         local_api: current.local_api.clone(),
         ..settings
     };
-    let stored = for_profile(
-        &app,
-        to_store(settings, &current, &state.game_folder(&current)),
-    )?;
-    if current.data_dir != stored.data_dir {
-        // Adopt an existing 0.6.3 career before allowing a folder change.
-        super::profile::save_target(&app, &current, false)?;
-        super::profile::save_target(&app, &stored, false)?;
-    }
     write(&app, &stored)?;
     *current = stored;
-    let saved = effective(&current, &state.game_folder(&current));
+    let saved = current.clone();
     state.presence.configure(&saved);
-    // A new data folder brings its own pictures folder.
-    super::images::allow(&app, &saved);
     Ok(saved)
 }
 
@@ -345,7 +257,7 @@ pub fn write_server(
         };
         write(app, &next)?;
         *current = next;
-        effective(&current, &state.game_folder(&current))
+        current.clone()
     };
     // Follow the chosen server from now on.
     if let Ok(mut connection) = state.connection.lock() {
@@ -357,74 +269,6 @@ pub fn write_server(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn preview_is_fresh_and_isolated_while_normal_defaults_and_choices_survive() {
-        let base = Path::new("preview-local-data");
-        let preview = for_distribution(
-            Settings::default(),
-            "crew.afterhours.launcher.prologue-preview",
-            base,
-        );
-        assert_eq!(
-            preview.data_dir,
-            Some(base.join("games").join("nfs16").join("server-data"))
-        );
-        assert!(!preview.first_run_done);
-        assert!(
-            preview.game_dir.is_none() && preview.local_api.is_none() && preview.server.is_none()
-        );
-        assert_eq!(
-            for_distribution(Settings::default(), "crew.afterhours.launcher", base),
-            Settings::default()
-        );
-        let chosen = Settings {
-            data_dir: Some(PathBuf::from("chosen-preview-save")),
-            first_run_done: true,
-            ..Settings::default()
-        };
-        let reopened = for_distribution(
-            chosen.clone(),
-            "crew.afterhours.launcher.prologue-preview",
-            base,
-        );
-        assert_eq!(reopened.data_dir, chosen.data_dir);
-        assert!(reopened.first_run_done);
-
-        // One saved where an earlier preview kept its data is where it is now.
-        let earlier = crate::home::earlier("crew.afterhours.launcher.prologue-preview");
-        for old in
-            std::iter::once(base.join("server")).chain(earlier.iter().map(|dir| dir.join("server")))
-        {
-            let saved = Settings {
-                data_dir: Some(old),
-                ..Settings::default()
-            };
-            assert_eq!(
-                for_distribution(saved, "crew.afterhours.launcher.prologue-preview", base).data_dir,
-                Some(preview_data(base))
-            );
-        }
-    }
-
-    #[test]
-    fn an_earlier_previews_server_data_moves_into_the_games_folder() {
-        let home =
-            std::env::temp_dir().join(format!("afterhours-preview-data-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(home.join("server").join("saves")).unwrap();
-        std::fs::write(home.join("server").join("saves").join("a.sav"), b"save").unwrap();
-        let preview = "crew.afterhours.launcher.prologue-preview";
-        assert!(move_preview_data(&home, "crew.afterhours.launcher").is_empty());
-        assert!(home.join("server").exists(), "only a preview moves it");
-        assert!(move_preview_data(&home, preview).is_empty());
-        assert_eq!(
-            std::fs::read(preview_data(&home).join("saves").join("a.sav")).unwrap(),
-            b"save"
-        );
-        assert!(!home.join("server").exists());
-        std::fs::remove_dir_all(home).unwrap();
-    }
 
     #[test]
     fn settings_round_trip_through_the_launchers_file_and_tolerate_missing_or_broken_ones() {
@@ -481,47 +325,6 @@ mod tests {
         std::fs::write(&path, b"{ not json").unwrap();
         assert_eq!(read(), Settings::default());
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn the_launcher_folder_is_the_game_folder_in_use_but_never_saved() {
-        let launcher = Path::new("G:/Need for Speed");
-        let stored = Settings {
-            game_dir: Some(PathBuf::from("F:/EA Games/Need for Speed")),
-
-            ..Settings::default()
-        };
-        let nfs16 = launcher.join(super::super::detect::GAME_EXECUTABLE);
-        let in_game = super::super::detect::game_folder(
-            Some(launcher),
-            stored.game_dir.as_deref(),
-            |p: &Path| p == nfs16,
-        );
-        let elsewhere = super::super::detect::game_folder(
-            Some(Path::new("C:/Programs/Afterhours")),
-            stored.game_dir.as_deref(),
-            |p: &Path| p == nfs16,
-        );
-
-        // In use: the launcher's folder, whatever is saved.
-        let used = effective(&stored, &in_game);
-        assert_eq!(used.game_dir.as_deref(), Some(launcher));
-        assert_eq!(used.first_run_done, stored.first_run_done);
-        // Elsewhere: the saved folder.
-        assert_eq!(effective(&stored, &elsewhere), stored);
-
-        // Saving from the window keeps the saved game folder while the
-        // launcher is in a game folder, and takes everything else.
-        let incoming = Settings {
-            game_dir: Some(launcher.to_path_buf()),
-
-            first_run_done: true,
-            ..stored.clone()
-        };
-        let saved = to_store(incoming.clone(), &stored, &in_game);
-        assert_eq!(saved.game_dir, stored.game_dir);
-        assert!(saved.first_run_done);
-        assert_eq!(to_store(incoming.clone(), &stored, &elsewhere), incoming);
     }
 
     #[test]

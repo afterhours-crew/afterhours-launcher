@@ -59,11 +59,9 @@ impl GameProfileAdapter for Settings {
 /// always checked by ID, even when other SQLite files share the directory.
 pub fn save_target(
     app: &AppHandle,
-    settings: &Settings,
     provision: bool,
 ) -> Result<Option<crate::profiles::saves::SaveTarget>, String> {
-    let directory = super::data::data_dir(settings).ok_or("Missing game data folder.")?;
-    crate::profiles::saves::resolve(app, super::ID, &directory, provision, |assigned| {
+    crate::profiles::saves::resolve(app, super::ID, provision, |directory, assigned| {
         let accounts = directory.join("artifacts/account");
         let exists = |id: &str| match accounts.join(format!("{id}.sqlite")).symlink_metadata() {
             Ok(meta) if meta.is_file() && !super::reads::linked(&meta) => Ok(true),
@@ -104,8 +102,8 @@ pub fn save_target(
     })
 }
 
-pub fn saved_account(app: &AppHandle, settings: &Settings) -> Result<String, String> {
-    save_target(app, settings, false)?
+pub fn saved_account(app: &AppHandle) -> Result<String, String> {
+    save_target(app, false)?
         .filter(|s| s.initialized)
         .map(|s| s.id)
         .ok_or_else(|| "This profile has not started an NFS career yet.".into())

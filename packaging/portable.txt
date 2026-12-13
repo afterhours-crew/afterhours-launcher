@@ -1,22 +1,12 @@
-This copy of the Afterhours launcher runs without installing.
+This copy runs without installing.
 
-Keep this file next to "Afterhours2015Launcher.exe": it is how the launcher
-knows it was not installed.
+Run Afterhours2015Launcher.exe in its own writable folder. Keep portable.txt
+beside it. Choose the installed game in the launcher's setup.
 
-Updates: the launcher still checks for new versions. When one is out, it
-offers its download page instead of installing it. Download the new ZIP,
-close the launcher and replace the files in this folder with the new ones.
-When the new version bundles a different server, the launcher copies your
-saves first, into the data folder's backups.
+AfterhoursData holds your launcher profiles, avatars, game saves, settings,
+logs and downloaded components. Close the launcher and its local servers
+before copying the whole folder to another drive. If the installed game
+moved, select its new location in Settings.
 
-Your saves and logs are in %LOCALAPPDATA%\Afterhours2015, not in this
-folder, so replacing these files keeps them.
-
-If you place these files in the game folder, beside NFS16.exe, the launcher
-uses that game. Keep the "games" folder beside the launcher: each game's
-server is in its own folder there (games\nfs16\server\Afterhours2015Server.exe).
-A server an earlier version left beside the launcher can remain; this launcher
-prefers the one in the game's folder.
-
-To install the launcher instead, so that it updates itself, use the
--setup.exe from the same release page.
+To update, close the launcher and extract the new package into this folder.
+Keep AfterhoursData when replacing the launcher files.

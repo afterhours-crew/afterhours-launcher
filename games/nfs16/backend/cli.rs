@@ -676,7 +676,7 @@ pub async fn play_game(
     let server = server::current()?;
     let endpoint = state.server_endpoint();
     let mut args = global_args(&settings);
-    let account = super::profile::saved_account(&app, &settings)?;
+    let account = super::profile::saved_account(&app)?;
     args.extend(["play".into(), "--account-id".into(), account.clone()]);
     let route_key = key.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -982,8 +982,7 @@ fn launch(
         if !supports("profile-saves") {
             return Err("Update the NFS server to 0.6.4 to use this profile's career.".into());
         }
-        let target = super::profile::save_target(&app, &settings, true)?
-            .ok_or("Missing save assignment.")?;
+        let target = super::profile::save_target(&app, true)?.ok_or("Missing save assignment.")?;
         let driver = settings.active_player(&app)?;
         Some((target, driver))
     } else {
@@ -1519,12 +1518,7 @@ mod tests {
         let check = session_args(&settings, "check", None).unwrap();
         assert_eq!(check, ["check", "--game-dir", "/g"]);
         assert!(session_args(&Settings::default(), "serve", None).is_err());
-        if let Some(inherited) = super::super::data::default_data_dir() {
-            assert_eq!(
-                global_args(&Settings::default()),
-                ["--json", "--data-dir", inherited.to_str().unwrap()]
-            );
-        }
+        assert_eq!(global_args(&Settings::default()), ["--json"]);
     }
 
     #[test]

@@ -229,10 +229,7 @@ pub async fn story(
     match story_source(&settings)? {
         StorySource::Remote(endpoint) => api_read(endpoint, "/v1/story".into(), MAX_RECORD).await,
         StorySource::Local(mut args) => {
-            args.extend([
-                "--account-id".into(),
-                super::profile::saved_account(&app, &settings)?,
-            ]);
+            args.extend(["--account-id".into(), super::profile::saved_account(&app)?]);
             run_read(args).await
         }
     }
@@ -282,7 +279,7 @@ pub async fn profile(
 ) -> Result<cli::CliResult, String> {
     let settings = settings_of(&state);
     let account_id = if settings.server.is_none() {
-        let id = super::profile::saved_account(&app, &settings)?;
+        let id = super::profile::saved_account(&app)?;
         if account_id.as_ref().is_some_and(|other| other != &id) {
             return Err("This driver belongs to another profile.".into());
         }
@@ -329,7 +326,7 @@ pub async fn profile_list(
     let settings = settings_of(&state);
     match profile_source(&settings, None, true)? {
         StorySource::Local(mut args) => {
-            let target = super::profile::save_target(&app, &settings, false)?;
+            let target = super::profile::save_target(&app, false)?;
             let id = target.filter(|s| s.initialized).map(|s| s.id);
             if let Some(id) = &id
                 && super::server::info()

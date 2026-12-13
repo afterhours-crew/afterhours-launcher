@@ -120,7 +120,7 @@ export function sampleStarters() {
 
 /** Where `map-images` writes the decoded world map, for the current content. */
 export const SAMPLE_MAP_DIR =
-  "C:\\Users\\Driver\\AppData\\Local\\Afterhours2015\\artifacts\\content\\map-images\\5a3b1e0c";
+  "C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data\\artifacts\\content\\map-images\\5a3b1e0c";
 
 /**
  * `map-images --json` for the supported build's layout. The preview draws a
@@ -282,7 +282,7 @@ export const SAMPLE_SETTINGS: SettingsReport = {
   max_rivals: 15,
   rivals_above_original: true,
   live: true,
-  file: "C:\\Users\\Driver\\AppData\\Local\\Afterhours2015\\settings.json",
+  file: "C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data\\settings.json",
   saved: false,
 };
 
@@ -309,7 +309,7 @@ const ACCOUNT = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 
 /** Where `car-images` writes the decoded pictures, for the current content. */
 export const SAMPLE_CAR_IMAGES =
-  "C:\\Users\\Driver\\AppData\\Local\\Afterhours2015\\artifacts\\content\\car-images\\5a3b1e0c";
+  "C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data\\artifacts\\content\\car-images\\5a3b1e0c";
 
 /** Made-up image records: the preview draws a sample tile for each path. */
 function images(id: string, sizes: ("medium" | "large")[]): Car["image"] {
@@ -325,7 +325,7 @@ function images(id: string, sizes: ("medium" | "large")[]): Car["image"] {
       : null;
   return sizes.length === 0 ? null : { medium: one("medium"), large: one("large") };
 }
-const SAVE_PATH = `C:\\Users\\Driver\\AppData\\Local\\Afterhours2015\\artifacts\\account\\${ACCOUNT}.sqlite`;
+const SAVE_PATH = `C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data\\artifacts\\account\\${ACCOUNT}.sqlite`;
 
 /** A car with its localized `name` (null when it did not resolve) and blueprint `label`. */
 function car(
@@ -520,7 +520,7 @@ export const SAMPLE_PROFILE: Profile = {
     },
   },
   content: {
-    directory: "C:\\Users\\Driver\\AppData\\Local\\Afterhours2015\\artifacts\\content\\sample",
+    directory: "C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data\\artifacts\\content\\sample",
     chosen_by: "current-session",
   },
   car_images: SAMPLE_CAR_IMAGES,
@@ -579,7 +579,7 @@ export const SAMPLE_PROFILE_LIST: ProfileList = {
   warnings: [],
 };
 
-const DATA = "C:\\Users\\Driver\\AppData\\Local\\Afterhours2015";
+const DATA = "C:\\Afterhours\\AfterhoursData\\games\\nfs16\\data";
 const SESSION_A = "5ed19fb4c0a14d2e9b7f3a6c8d1e2f30";
 const SESSION_B = "7a2b9c1d0e3f4a5b6c7d8e9f0a1b2c3d";
 

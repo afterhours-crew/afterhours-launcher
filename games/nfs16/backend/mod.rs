@@ -41,7 +41,9 @@ pub mod reads;
 pub mod server;
 pub mod servers;
 pub mod settings;
+mod storage;
 mod story;
+pub use storage::Storage;
 mod support;
 pub mod updates;
 
@@ -102,8 +104,6 @@ pub struct AppState {
     pub connection: Mutex<Option<connection::Live>>,
     /// Closing waits for the window's own server to stop.
     pub closing: AtomicBool,
-    /// The folder holding this launcher's executable.
-    pub launcher_dir: Option<std::path::PathBuf>,
     /// Your servers: the ones on other PCs and which one is in use.
     pub servers: Mutex<servers::Servers>,
     /// What each saved server last answered a check with, by id, so only
@@ -112,17 +112,6 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// Where the game folder in use comes from, for these saved settings:
-    /// the launcher's own folder when it holds `NFS16.exe` (a copy placed in
-    /// the game folder), else the saved one. The folder is only read.
-    pub fn game_folder(&self, stored: &settings::Settings) -> detect::GameFolder {
-        detect::game_folder(
-            self.launcher_dir.as_deref(),
-            stored.game_dir.as_deref(),
-            std::path::Path::is_file,
-        )
-    }
-
     /// Where the followed session's API answers, if one is followed.
     pub fn endpoint(&self) -> Option<connection::Endpoint> {
         self.connection
@@ -158,10 +147,12 @@ impl AppState {
         self.window_session().is_some()
     }
 
-    /// The settings in use, with the game folder decision applied.
+    /// Settings for the profile bound to this process.
     pub fn settings(&self) -> settings::Settings {
-        let stored = self.settings.lock().map(|s| s.clone()).unwrap_or_default();
-        settings::effective(&stored, &self.game_folder(&stored))
+        self.settings
+            .lock()
+            .expect("game settings mutex poisoned")
+            .clone()
     }
 }
 
@@ -240,9 +231,6 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
             std::thread::spawn(move || responder.respond(images::content_response(&app, &path)));
         })
         .setup(|app, _api| {
-            // The launcher's one folder: newer releases of the server are kept
-            // in it once downloaded, and a preview's own server data.
-            let home = app.path().app_local_data_dir()?;
             // Its server, to the launcher's component API: the launcher
             // keeps it, and takes over what an earlier launcher left.
             match crate::components::registry::register(app, ID, server::package(), server::Hooks) {
@@ -255,9 +243,6 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
                 }
                 Err(e) => eprintln!("Afterhours: the server is not registered: {e}"),
             }
-            for problem in settings::move_preview_data(&home, &app.config().identifier) {
-                eprintln!("Afterhours: a preview's server data was not moved: {problem}");
-            }
             let settings = settings::load(app)?;
             let servers = servers::load(app, &settings)?;
             settings::move_discord_consent(app, &settings);
@@ -268,7 +253,6 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
                 session: Mutex::new(None),
                 connection: Mutex::new(None),
                 closing: AtomicBool::new(false),
-                launcher_dir: detect::launcher_dir(),
                 servers: Mutex::new(servers),
                 health: Mutex::new(std::collections::HashMap::new()),
             });
