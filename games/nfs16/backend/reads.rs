@@ -574,10 +574,13 @@ mod tests {
         );
         assert!(profile_args(&settings, Some("--server")).is_err());
         assert_eq!(
-            profile_list_args(&Settings::default()),
-            ["--json", "profile", "--list"]
+            profile_list_args(&settings),
+            ["--json", "--data-dir", "D:/data", "profile", "--list"]
         );
-        assert_eq!(sessions_args(&Settings::default()), ["--json", "sessions"]);
+        assert_eq!(
+            sessions_args(&settings),
+            ["--json", "--data-dir", "D:/data", "sessions"]
+        );
     }
 
     #[test]

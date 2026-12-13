@@ -282,7 +282,7 @@ pub fn global_args(settings: &Settings) -> Vec<String> {
 }
 
 fn data_dir_args(settings: &Settings) -> Vec<String> {
-    match &settings.data_dir {
+    match super::data::data_dir(settings) {
         Some(data) => vec!["--data-dir".to_owned(), data.to_string_lossy().into_owned()],
         None => Vec::new(),
     }
@@ -1429,6 +1429,7 @@ mod tests {
     #[test]
     fn a_picked_mod_pack_goes_to_sessions_that_start_the_game_here() {
         let mut settings = Settings {
+            data_dir: Some(PathBuf::from("/d")),
             game_dir: Some(PathBuf::from("/g")),
             mod_pack: Some("Night Drive".into()),
             ..Settings::default()
@@ -1436,6 +1437,8 @@ mod tests {
         assert_eq!(
             start_args(&settings, "start", Stream::Api, true, None).unwrap(),
             [
+                "--data-dir",
+                "/d",
                 "start",
                 "--game-dir",
                 "/g",
@@ -1447,7 +1450,7 @@ mod tests {
         // A server without `mod-packs` would refuse the option: none is passed.
         assert_eq!(
             start_args(&settings, "start", Stream::Api, false, None).unwrap(),
-            ["start", "--game-dir", "/g", "--api"]
+            ["--data-dir", "/d", "start", "--game-dir", "/g", "--api"]
         );
         assert_eq!(
             mod_pack_args(&settings, "serve"),
@@ -1516,7 +1519,12 @@ mod tests {
         let check = session_args(&settings, "check", None).unwrap();
         assert_eq!(check, ["check", "--game-dir", "/g"]);
         assert!(session_args(&Settings::default(), "serve", None).is_err());
-        assert_eq!(global_args(&Settings::default()), ["--json"]);
+        if let Some(inherited) = super::super::data::default_data_dir() {
+            assert_eq!(
+                global_args(&Settings::default()),
+                ["--json", "--data-dir", inherited.to_str().unwrap()]
+            );
+        }
     }
 
     #[test]
