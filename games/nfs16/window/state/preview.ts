@@ -19,9 +19,10 @@ export async function sampleInfo(): Promise<GameInfo> {
   // before `--mod-pack` (the pinned server's schemas do not name it yet).
   const capabilities: string[] = SAMPLE_VERSION.capabilities.filter(
     (name) =>
-      !(name === "play" && query.has("noplay")) && !(name === "map-feed" && query.has("nomapfeed")),
+      !(name === "play" && query.has("noplay")) &&
+      !(name === "map-feed" && query.has("nomapfeed")) &&
+      !(query.has("nosavedata") && (name === "save-data" || name === "profile-saves")),
   );
-  if (!query.has("nosavedata")) capabilities.push("save-data");
   if (!query.has("nomodplay")) capabilities.push("mod-packs");
   return {
     server: {
