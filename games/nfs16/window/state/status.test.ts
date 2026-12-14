@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import Ajv from "ajv";
+import { validator } from "../../contract/validator.mjs";
 import type { Status } from "../api/types";
 import { launchBarModel, sessionPhase } from "./launchbar";
 import { SESSION_STATES, readStatus, readStatusReport, statusContract } from "./status";
@@ -46,14 +46,6 @@ const v1 = {
 };
 const legacy = { none: { state: "none" }, some: legacyRecord };
 
-function validator(name: string) {
-  const url = new URL(`../../schemas/${name}.schema.json`, import.meta.url);
-  const ajv = new Ajv({ allErrors: true, allowUnionTypes: true, strict: false });
-  for (const format of ["int32", "uint16", "uint32", "int64", "uint64", "uint"]) {
-    ajv.addFormat(format, { type: "number", validate: (n: number) => Number.isInteger(n) });
-  }
-  return ajv.compile(JSON.parse(readFileSync(url, "utf8")));
-}
 const legacySchema = new URL("../../schemas/status-legacy.schema.json", import.meta.url);
 
 describe("status --json shapes", () => {

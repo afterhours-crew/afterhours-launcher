@@ -30,9 +30,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import Ajv from "ajv";
-import Ajv2019 from "ajv/dist/2019.js";
-import Ajv2020 from "ajv/dist/2020.js";
+import { validator } from "./validator.mjs";
 import { parseGame, pinPath, placedPath, schemasDir } from "../../../scripts/lib/games.mjs";
 import { parsePin, sha256 } from "../../../scripts/lib/pin.mjs";
 import { storyCases } from "./story-cases.mjs";
@@ -53,36 +51,13 @@ if (!override && sha256(readFileSync(exe)) !== pin.executable_sha256) {
 const at = process.argv.indexOf("--schemas");
 const schemaDir = at >= 0 ? resolve(process.argv[at + 1] ?? "") : schemasDir(root, GAME);
 
-// The integer formats schemars writes for the server's Rust types. JSON
-// numbers lose precision above 2^53, which is why the server prints IDs as
-// strings; the 64-bit formats only check for a non-negative integer here.
-const INTEGER_FORMATS = {
-  int32: (n) => Number.isInteger(n) && n >= -(2 ** 31) && n < 2 ** 31,
-  uint16: (n) => Number.isInteger(n) && n >= 0 && n < 2 ** 16,
-  uint32: (n) => Number.isInteger(n) && n >= 0 && n < 2 ** 32,
-  int64: (n) => Number.isInteger(n),
-  uint64: (n) => Number.isInteger(n) && n >= 0,
-  uint: (n) => Number.isInteger(n) && n >= 0,
-};
-
-function validatorFor(schema) {
-  const dialect = String(schema.$schema ?? "");
-  const options = { allErrors: true, allowUnionTypes: true, strict: false };
-  const Class = dialect.includes("2020-12") ? Ajv2020 : dialect.includes("2019-09") ? Ajv2019 : Ajv;
-  const ajv = new Class(options);
-  for (const [name, validate] of Object.entries(INTEGER_FORMATS)) {
-    ajv.addFormat(name, { type: "number", validate });
-  }
-  return ajv.compile(schema);
-}
-
 const validators = new Map(
   readdirSync(schemaDir)
     .filter((name) => name.endsWith(".schema.json"))
-    .map((name) => [
-      name.replace(/\.schema\.json$/, ""),
-      validatorFor(JSON.parse(readFileSync(join(schemaDir, name), "utf8"))),
-    ]),
+    .map((file) => {
+      const name = file.replace(/\.schema\.json$/, "");
+      return [name, validator(name, schemaDir)];
+    }),
 );
 
 const ID = "0123456789abcdef0123456789abcdef";

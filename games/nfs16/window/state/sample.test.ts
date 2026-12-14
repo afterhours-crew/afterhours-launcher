@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import Ajv from "ajv";
+import { validator } from "../../contract/validator.mjs";
 import {
   SAMPLE_MAP,
   SAMPLE_PREFLIGHT,
@@ -18,16 +17,27 @@ import { feedMarkers, readMapFeed } from "./mapfeed";
 
 // The sample records must be what the server could print: each is
 // validated against the schema `pnpm types` generated its type from.
-function validator(name: string) {
-  const url = new URL(`../../schemas/${name}.schema.json`, import.meta.url);
-  const ajv = new Ajv({ allErrors: true, allowUnionTypes: true, strict: false });
-  for (const format of ["int32", "uint16", "uint32", "int64", "uint64", "uint"]) {
-    ajv.addFormat(format, { type: "number", validate: (n: number) => Number.isInteger(n) });
-  }
-  return ajv.compile(JSON.parse(readFileSync(url, "utf8")));
-}
 
 describe("sample records", () => {
+  // Spec: GUI-SAV-002 (partly: the reported driver's balance must fit the server's profile format)
+  it("rejects a balance beyond the unsigned 32-bit range", () => {
+    const check = validator("profile");
+    const balance = (balance: number) => ({
+      ...SAMPLE_PROFILE,
+      bank: { ...SAMPLE_PROFILE.bank, balance },
+    });
+    expect(check(balance(2 ** 32 - 1))).toBe(true);
+    expect(check(balance(2 ** 32))).toBe(false);
+  });
+
+  it("rejects an overflowing world bound and a nonfinite driver position", () => {
+    const check = validator("map-images");
+    expect(check({ ...SAMPLE_MAP, world: { ...SAMPLE_MAP.world, max_x: 1e40 } })).toBe(false);
+    const frame = sampleMapFrame(0);
+    frame.worlds[0]!.drivers[0]!.x = Infinity;
+    expect(validator("event")(frame)).toBe(false);
+  });
+
   it.each([
     ["check", SAMPLE_PREFLIGHT],
     ["version", SAMPLE_VERSION],
