@@ -42,6 +42,156 @@ fn timeline(text: &str) -> String {
     format_timeline(text, false)
 }
 
+/// Preserve the server's diagnostic class and only the bounded gameplay fields
+/// needed to reconstruct a decision. A future record may contain private text.
+fn gameplay(line: &str) -> Option<String> {
+    let (_, raw) = line.split_once("afterhours::diagnostics: diagnostic=")?;
+    if raw.len() > 64 * 1024 {
+        return None;
+    }
+    let mut record: Value = serde_json::from_str(raw).ok()?;
+    if record["schema"] != 1 {
+        return None;
+    }
+    let event = record["event"].as_str()?;
+    if !matches!(
+        event,
+        "pursuit.collision"
+            | "pursuit.visibility_report"
+            | "pursuit.escape_sample"
+            | "race.pacing"
+            | "race.rival_car_replaced"
+            | "race.rival_checkpoint_timeout"
+            | "race.finished"
+            | "race.retired"
+            | "leaderboard.queued"
+            | "reward.committed"
+            | "story.phone"
+    ) {
+        return None;
+    }
+    let event = event.to_owned();
+    let fields = record["fields"].as_object_mut()?;
+    fields.retain(|name, value| match name.as_str() {
+        "cars" | "officers" => {
+            let Some(items) = value.as_array_mut() else {
+                return false;
+            };
+            items.truncate(32);
+            items.retain_mut(|item| {
+                let Some(row) = item.as_object_mut() else {
+                    return false;
+                };
+                row.retain(|key, v| gameplay_field(key, v));
+                !row.is_empty()
+            });
+            true
+        }
+        "holds" => {
+            let Some(flags) = value.as_object_mut() else {
+                return false;
+            };
+            flags.retain(|key, v| {
+                v.is_boolean()
+                    && matches!(
+                        key.as_str(),
+                        "initial_delay" | "roadblock" | "spotter" | "close_pursuer"
+                    )
+            });
+            true
+        }
+        "collision_officers" => value.as_array().is_some_and(|ids| {
+            ids.len() <= 32
+                && ids
+                    .iter()
+                    .all(|v| v.as_u64().is_some_and(|n| n <= u16::MAX as u64))
+        }),
+        _ => gameplay_field(name, value),
+    });
+    Some(format!("{event} {}", serde_json::to_string(fields).ok()?))
+}
+
+fn gameplay_field(key: &str, value: &Value) -> bool {
+    match key {
+        "world_ms"
+        | "host_frame_ms"
+        | "participant"
+        | "mode"
+        | "id"
+        | "officer"
+        | "spotter"
+        | "police_seconds"
+        | "selector"
+        | "action"
+        | "amount"
+        | "total_after_step"
+        | "method"
+        | "distance_m"
+        | "hidden_seconds_left"
+        | "event_id"
+        | "standard_event_id"
+        | "car"
+        | "racer"
+        | "revision"
+        | "remaining_mm"
+        | "skill"
+        | "target_difference_m"
+        | "candidate_index"
+        | "previous_car"
+        | "next_gate"
+        | "lap"
+        | "crossings"
+        | "last_gate"
+        | "last_crossing_seconds"
+        | "deadline"
+        | "host_seconds"
+        | "next_checkpoint"
+        | "position"
+        | "score"
+        | "time_ms"
+        | "race_ms"
+        | "rep"
+        | "total_rep_after"
+        | "cash"
+        | "objective" => value.is_number() || value.is_null(),
+        "velocity_mps" | "position_m" => value
+            .as_array()
+            .is_some_and(|v| v.len() == 3 && v.iter().all(Value::is_number)),
+        "crashed" | "chasing" | "replayed" | "requested_read" => value.is_boolean(),
+        "phase" | "outcome" | "report" | "sight" | "stage" | "stored_after" => matches!(
+            value.as_str(),
+            Some(
+                "limited"
+                    | "refused"
+                    | "inactive"
+                    | "charged"
+                    | "no_charge"
+                    | "ignored"
+                    | "applied"
+                    | "not_listed"
+                    | "spotter_set"
+                    | "spotter_clear"
+                    | "lost"
+                    | "sees"
+                    | "unreported"
+                    | "spotted"
+                    | "active"
+                    | "cooldown"
+                    | "ended"
+                    | "eligible"
+                    | "queued"
+                    | "persisted"
+                    | "failed"
+                    | "missing"
+                    | "unread"
+                    | "read"
+                    | "unavailable"
+            )
+        ),
+        _ => false,
+    }
+}
+
 fn format_timeline(text: &str, session_details: bool) -> String {
     use std::fmt::Write;
     let mut out = String::new();
@@ -54,6 +204,10 @@ fn format_timeline(text: &str, session_details: bool) -> String {
         };
         if !timestamp(time) || !["ERROR", "WARN", "INFO", "DEBUG", "TRACE"].contains(&level) {
             unparsed += 1;
+            continue;
+        }
+        if session_details && let Some(details) = gameplay(line) {
+            let _ = writeln!(out, "{time} {level} {details}");
             continue;
         }
         let class = [
@@ -254,29 +408,7 @@ fn selected_evidence(
         "session.json".into(),
         serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?,
     ));
-    let segments = folder.join("server.stderr.segments");
     let mut logs = Vec::new();
-    if segments
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_dir() && !reads::linked(&m))
-    {
-        for entry in fs::read_dir(&segments)
-            .map_err(|e| e.to_string())?
-            .take(256)
-        {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name
-                .strip_prefix("server.stderr.")
-                .and_then(|n| n.strip_suffix(".log"))
-                .is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_digit()))
-            {
-                logs.push((format!("segments/{name}"), entry.path()));
-            }
-        }
-        logs.sort();
-    }
-    let mut current = Vec::new();
     for entry in fs::read_dir(folder).map_err(|e| e.to_string())?.take(4096) {
         let entry = entry.map_err(|e| e.to_string())?;
         let name = entry.file_name().to_string_lossy().to_string();
@@ -295,11 +427,39 @@ fn selected_evidence(
                 "server.stderr.log" | "server.stderr.warn.log"
             )
         {
-            current.push((name, entry.path()));
+            logs.push((name, entry.path()));
         }
     }
-    current.sort();
-    logs.extend(current);
+    // The export budget can be smaller than the retained logs. Keep the
+    // current server files first, followed by the game and newest rotations.
+    logs.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    for stem in ["server.stderr.warn", "server.stderr"] {
+        let segments = folder.join(format!("{stem}.segments"));
+        if !segments
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir() && !reads::linked(&m))
+        {
+            continue;
+        }
+        let prefix = format!("{stem}.");
+        let mut rotated = Vec::new();
+        for entry in fs::read_dir(&segments)
+            .map_err(|e| e.to_string())?
+            .take(256)
+        {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name
+                .strip_prefix(&prefix)
+                .and_then(|n| n.strip_suffix(".log"))
+                .is_some_and(|n| n.len() == 6 && n.bytes().all(|b| b.is_ascii_digit()))
+            {
+                rotated.push((format!("segments/{name}"), entry.path()));
+            }
+        }
+        rotated.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        logs.extend(rotated);
+    }
     let mut budget = 64 * 1024 * 1024u64;
     for (name, path) in logs {
         let meta = fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
@@ -442,6 +602,93 @@ mod tests {
                     .all(|(_, bytes)| !String::from_utf8_lossy(bytes).contains("secret"))
             );
         }
+    }
+
+    // Spec: GUI-RUN-002
+    #[test]
+    fn selected_export_prioritizes_the_final_session_and_warning_segments() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path();
+        let rotated = folder.join("server.stderr.segments");
+        let warnings = folder.join("server.stderr.warn.segments");
+        std::fs::create_dir(&rotated).unwrap();
+        std::fs::create_dir(&warnings).unwrap();
+        // Sparse older files exceed the export budget together.
+        for n in 1..=16 {
+            std::fs::File::create(rotated.join(format!("server.stderr.{n:06}.log")))
+                .unwrap()
+                .set_len(4 * 1024 * 1024)
+                .unwrap();
+        }
+        let line = "2026-12-13T04:05:06Z WARN game: timed out";
+        std::fs::write(folder.join("server.stderr.log"), line).unwrap();
+        std::fs::write(rotated.join("server.stderr.000017.log"), line).unwrap();
+        std::fs::write(warnings.join("server.stderr.warn.000003.log"), line).unwrap();
+        std::fs::write(warnings.join("api.json"), "private").unwrap();
+        let (_, report) =
+            selected_evidence(folder, "abc", &json!({"id":"abc"}), None, false).unwrap();
+        let names: Vec<_> = report.files.iter().map(|(name, _)| name.as_str()).collect();
+        assert!(names.contains(&"server.stderr.log"));
+        assert!(names.contains(&"segments/server.stderr.000017.log"));
+        assert!(names.contains(&"segments/server.stderr.warn.000003.log"));
+        assert!(!names.contains(&"segments/server.stderr.000001.log"));
+        assert!(!names.iter().any(|name| name.contains("api.json")));
+        assert!(
+            report
+                .missing
+                .iter()
+                .any(|name| name.contains("server.stderr.000001.log"))
+        );
+    }
+
+    // Spec: GUI-RUN-002
+    #[test]
+    fn selected_export_keeps_typed_gameplay_fields_and_drops_unknown_data() {
+        let line = |event: &str, fields: Value| {
+            let item = json!({"schema":1,"event":event,"severity":"info","fields":fields,"secret":"private"});
+            format!("2026-12-13T04:05:06Z INFO afterhours::diagnostics: diagnostic={item}")
+        };
+        let hit = line(
+            "pursuit.collision",
+            json!({
+                "outcome":"charged","amount":150,"total_after_step":300,"world_ms":1250,
+                "token":"private","account_id":98765,"reason":"private"
+            }),
+        );
+        let race = line(
+            "race.pacing",
+            json!({
+                "event_id":42,"cars":[{"car":null,"skill":0.091,"velocity_mps":[1,2,3],"path":"private"}]
+            }),
+        );
+        let chase = line(
+            "pursuit.escape_sample",
+            json!({
+                "holds":{"close_pursuer":true,"private":true},"officers":[{"distance_m":75,"sight":"private"}]
+            }),
+        );
+        let alien = line("private", json!({"amount":98765}));
+        let text = [hit, race, chase, alien].join("\n");
+        let export = format_timeline(&text, true);
+        for expected in [
+            "pursuit.collision",
+            "charged",
+            "150",
+            "300",
+            "1250",
+            "race.pacing",
+            "0.091",
+            "velocity_mps",
+            "pursuit.escape_sample",
+            "close_pursuer",
+            "distance_m",
+        ] {
+            assert!(export.contains(expected), "{expected}: {export}");
+        }
+        for secret in ["private", "98765", "token", "account_id"] {
+            assert!(!export.contains(secret));
+        }
+        assert!(!timeline(&text).contains("charged"));
     }
 
     #[test]
