@@ -137,6 +137,8 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
         | "skill"
         | "target_difference_m"
         | "candidate_index"
+        | "group"
+        | "message_hash"
         | "previous_car"
         | "next_gate"
         | "lap"
@@ -157,8 +159,16 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
         "velocity_mps" | "position_m" => value
             .as_array()
             .is_some_and(|v| v.len() == 3 && v.iter().all(Value::is_number)),
-        "crashed" | "chasing" | "replayed" | "requested_read" => value.is_boolean(),
-        "phase" | "outcome" | "report" | "sight" | "stage" | "stored_after" => matches!(
+        "crashed" | "chasing" | "replayed" | "requested_read" | "busted" => value.is_boolean(),
+        "phase" => matches!(
+            value.as_str(),
+            Some("spotted" | "active" | "cooldown" | "ended")
+        ),
+        "prior_phase" => matches!(
+            value.as_str(),
+            Some("intro" | "pre_race" | "countdown" | "racing" | "outro")
+        ),
+        "outcome" => matches!(
             value.as_str(),
             Some(
                 "limited"
@@ -169,25 +179,32 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
                     | "ignored"
                     | "applied"
                     | "not_listed"
-                    | "spotter_set"
-                    | "spotter_clear"
-                    | "lost"
-                    | "sees"
-                    | "unreported"
-                    | "spotted"
-                    | "active"
-                    | "cooldown"
-                    | "ended"
-                    | "eligible"
-                    | "queued"
-                    | "persisted"
-                    | "failed"
-                    | "missing"
-                    | "unread"
-                    | "read"
-                    | "unavailable"
             )
         ),
+        "reason" => matches!(
+            value.as_str(),
+            Some(
+                "state_failed" | "participant_inactive" | "restart_relocation" | "leave_processed"
+            )
+        ),
+        "exit" => matches!(
+            value.as_str(),
+            Some("completed" | "abandon" | "timed_out" | "restart")
+        ),
+        "report" => matches!(
+            value.as_str(),
+            Some("spotter_set" | "spotter_clear" | "lost" | "sees")
+        ),
+        "sight" => matches!(value.as_str(), Some("lost" | "sees" | "unreported")),
+        "stage" => matches!(
+            value.as_str(),
+            Some("eligible" | "queued" | "persisted" | "failed")
+        ),
+        "stored_after" => matches!(
+            value.as_str(),
+            Some("missing" | "unread" | "read" | "unavailable")
+        ),
+        "table" => matches!(value.as_str(), Some("StaticMessage" | "UgStaticMessages")),
         _ => false,
     }
 }
@@ -658,7 +675,7 @@ mod tests {
         let race = line(
             "race.pacing",
             json!({
-                "event_id":42,"cars":[{"car":null,"skill":0.091,"velocity_mps":[1,2,3],"path":"private"}]
+                "event_id":42,"group":133,"cars":[{"car":null,"skill":0.091,"velocity_mps":[1,2,3],"path":"private"}]
             }),
         );
         let chase = line(
@@ -668,7 +685,19 @@ mod tests {
             }),
         );
         let alien = line("private", json!({"amount":98765}));
-        let text = [hit, race, chase, alien].join("\n");
+        let finish = line(
+            "race.retired",
+            json!({
+                "exit":"completed", "prior_phase":"outro", "reason":"leave_processed", "busted":false
+            }),
+        );
+        let phone = line(
+            "story.phone",
+            json!({
+                "table":"StaticMessage","message_hash":5566,"message":"private"
+            }),
+        );
+        let text = [hit, race, chase, finish, phone, alien].join("\n");
         let export = format_timeline(&text, true);
         for expected in [
             "pursuit.collision",
@@ -678,6 +707,12 @@ mod tests {
             "1250",
             "race.pacing",
             "0.091",
+            "\"group\":133",
+            "leave_processed",
+            "completed",
+            "outro",
+            "StaticMessage",
+            "5566",
             "velocity_mps",
             "pursuit.escape_sample",
             "close_pursuer",
