@@ -57,6 +57,14 @@ fn gameplay(line: &str) -> Option<String> {
     if !matches!(
         event,
         "pursuit.collision"
+            | "pursuit.opening_collision"
+            | "pursuit.walk_fine"
+            | "pursuit.input_queue_full"
+            | "pursuit.roadblock"
+            | "pursuit.control"
+            | "pursuit.payment"
+            | "pursuit.debit"
+            | "race.results_control"
             | "pursuit.visibility_report"
             | "pursuit.escape_sample"
             | "race.pacing"
@@ -73,6 +81,24 @@ fn gameplay(line: &str) -> Option<String> {
     let event = event.to_owned();
     let fields = record["fields"].as_object_mut()?;
     fields.retain(|name, value| match name.as_str() {
+        // Preserve the host clock's retry key as an exact integer. The race's
+        // reward and the pursuit charge can be consecutive 64-bit values.
+        "reward_batch" => event == "race.finished" && (value.is_null() || value.is_u64()),
+        "batch_id" => {
+            matches!(
+                event.as_str(),
+                "reward.committed" | "pursuit.payment" | "pursuit.debit"
+            ) && (value.is_null() || value.is_u64())
+        }
+        "opening_fines" if event == "pursuit.control" => value.as_array().is_some_and(|rows| {
+            rows.len() <= 20
+                && rows.iter().all(|row| {
+                    let Some([code, amount]) = row.as_array().map(Vec::as_slice) else {
+                        return false;
+                    };
+                    code.as_u64().is_some_and(|n| n < 20) && amount.is_u64()
+                })
+        }),
         "cars" | "officers" => {
             let Some(items) = value.as_array_mut() else {
                 return false;
@@ -113,6 +139,39 @@ fn gameplay(line: &str) -> Option<String> {
 
 fn gameplay_field(key: &str, value: &Value) -> bool {
     match key {
+        "decision" => matches!(
+            value.as_str(),
+            Some(
+                "invalid_time"
+                    | "no_watcher"
+                    | "limited"
+                    | "memory_full"
+                    | "remembered"
+                    | "trigger"
+                    | "forwarded"
+            )
+        ),
+        "kind" => matches!(value.as_str(), Some("state" | "fine")),
+        "tracker"
+        | "sequence"
+        | "capacity"
+        | "snapshot_action_total"
+        | "total_fine"
+        | "district_index"
+        | "serializer"
+        | "state"
+        | "balance_before"
+        | "balance_after"
+        | "debited" => value.is_u64() || value.is_null(),
+        "racer_engine_running"
+        | "controlled"
+        | "assigned"
+        | "release_held"
+        | "prompt_shown"
+        | "surrender_available"
+        | "chase_active"
+        | "passed"
+        | "enabled" => value.is_boolean(),
         "world_ms"
         | "host_frame_ms"
         | "participant"
@@ -172,6 +231,10 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
             value.as_str(),
             Some(
                 "limited"
+                    | "zero"
+                    | "surrendered"
+                    | "evaded"
+                    | "busted"
                     | "refused"
                     | "inactive"
                     | "charged"
@@ -184,7 +247,21 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
         "reason" => matches!(
             value.as_str(),
             Some(
-                "state_failed" | "participant_inactive" | "restart_relocation" | "leave_processed"
+                "state_failed"
+                    | "participant_inactive"
+                    | "restart_relocation"
+                    | "leave_processed"
+                    | "range"
+                    | "bound"
+                    | "ended"
+                    | "phase"
+                    | "time"
+                    | "no_thresholds"
+                    | "queue_full"
+                    | "counter_exhausted"
+                    | "service_missing"
+                    | "response_failed"
+                    | "presentation_failed"
             )
         ),
         "exit" => matches!(
@@ -198,7 +275,22 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
         "sight" => matches!(value.as_str(), Some("lost" | "sees" | "unreported")),
         "stage" => matches!(
             value.as_str(),
-            Some("eligible" | "queued" | "persisted" | "failed")
+            Some(
+                "eligible"
+                    | "queued"
+                    | "persisted"
+                    | "failed"
+                    | "begin"
+                    | "end"
+                    | "created"
+                    | "prompt"
+                    | "activation"
+                    | "request"
+                    | "availability"
+                    | "not_due"
+                    | "committed"
+                    | "replayed"
+            )
         ),
         "stored_after" => matches!(
             value.as_str(),
@@ -804,6 +896,83 @@ mod tests {
             assert!(!export.contains(secret));
         }
         assert!(!timeline(&text).contains("charged"));
+    }
+
+    // Spec: GUI-RUN-002 (only a selected session can export these fields)
+    #[test]
+    fn selected_finish_and_fine_keep_exact_batches_and_bounded_decisions() {
+        let reward = 12_042_340_840_244_772_866_u64;
+        let debit = reward + 1;
+        let samples = [
+            ("race.finished", json!({"reward_batch":reward})),
+            ("reward.committed", json!({"batch_id":reward,"cash":4000})),
+            (
+                "race.results_control",
+                json!({"stage":"begin","controlled":true,"assigned":false,"sequence":32}),
+            ),
+            (
+                "pursuit.control",
+                json!({"stage":"created","prompt_shown":false,"opening_fines":[[9,50]]}),
+            ),
+            (
+                "pursuit.control",
+                json!({"stage":"prompt","prompt_shown":true}),
+            ),
+            (
+                "pursuit.control",
+                json!({"stage":"request","outcome":"applied"}),
+            ),
+            (
+                "pursuit.opening_collision",
+                json!({"tracker":4,"decision":"limited","snapshot_action_total":null}),
+            ),
+            (
+                "pursuit.collision",
+                json!({"outcome":"refused","reason":"phase"}),
+            ),
+            (
+                "pursuit.walk_fine",
+                json!({"action":11,"amount":50,"outcome":"charged"}),
+            ),
+            ("pursuit.input_queue_full", json!({"capacity":64})),
+            (
+                "pursuit.roadblock",
+                json!({"kind":"fine","passed":true,"enabled":false,"serializer":9}),
+            ),
+            (
+                "pursuit.payment",
+                json!({"outcome":"surrendered","total_fine":100,"batch_id":debit,"stage":"queued"}),
+            ),
+            (
+                "pursuit.debit",
+                json!({"stage":"committed","batch_id":debit,"amount":100,"debited":80,"balance_before":80,"balance_after":0}),
+            ),
+            (
+                "pursuit.debit",
+                json!({"stage":"replayed","batch_id":debit,"debited":0}),
+            ),
+            (
+                "pursuit.debit",
+                json!({"stage":"failed","reason":"response_failed","batch_id":debit}),
+            ),
+        ];
+        for (event, expected) in samples {
+            let mut fields = expected.clone();
+            fields["account_id"] = json!(98765);
+            fields["path"] = json!("private");
+            let item = json!({"schema":1,"event":event,"severity":"info","fields":fields});
+            let input = format!(
+                "2026-12-12T16:09:13.381642Z  INFO afterhours::diagnostics: diagnostic={item}"
+            );
+            let export = format_timeline(&input, true);
+            let (_, details) = export
+                .split_once(&format!("{event} "))
+                .unwrap_or_else(|| panic!("{event}: {export}"));
+            assert_eq!(serde_json::from_str::<Value>(details).unwrap(), expected);
+            assert!(!timeline(&input).contains(event));
+        }
+        let line = r#"2026-12-12T16:09:13Z INFO afterhours::diagnostics: diagnostic={"schema":1,"event":"pursuit.control","fields":{"opening_fines":[[9,"private"]],"batch_id":"private","reason":"private","decision":"private","stage":"private","controlled":"private"}}"#;
+        assert!(!format_timeline(line, true).contains("private"));
     }
 
     #[test]
