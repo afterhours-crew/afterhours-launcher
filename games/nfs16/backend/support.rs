@@ -242,6 +242,7 @@ fn gameplay_field(key: &str, value: &Value) -> bool {
                     | "ignored"
                     | "applied"
                     | "not_listed"
+                    | "cleared_retired"
             )
         ),
         "reason" => matches!(
@@ -933,6 +934,10 @@ mod tests {
             (
                 "pursuit.walk_fine",
                 json!({"action":11,"amount":50,"outcome":"charged"}),
+            ),
+            (
+                "pursuit.visibility_report",
+                json!({"officer":34,"method":4,"report":"spotter_set","outcome":"cleared_retired","world_ms":12002}),
             ),
             ("pursuit.input_queue_full", json!({"capacity":64})),
             (
