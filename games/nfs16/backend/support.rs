@@ -414,9 +414,23 @@ fn selected_evidence(
     let mut manifest = summary(run, None);
     manifest["launcher_version"] = run["launcher_version"].clone();
     manifest["server_sha256"] = run["server_sha256"].clone();
-    #[cfg(windows)]
-    if let Some(event) = matched_crash(folder, run) {
-        manifest["windows_application_error"] = event;
+    if run["id"] == id
+        && let Some(receipt) = game_receipt(folder)
+    {
+        #[cfg(windows)]
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        exit_evidence(&mut manifest, run, &receipt, |pid, code, start, end| {
+            #[cfg(windows)]
+            {
+                let left = deadline.checked_duration_since(std::time::Instant::now())?;
+                matched_crash(pid, code, start, end, left)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (pid, code, start, end);
+                None
+            }
+        });
     }
     manifest["server_build"] = json!(build);
     manifest["profile"] = json!(profile);
@@ -530,24 +544,90 @@ fn selected_evidence(
     Ok((format!("{profile}-{build}-{date}-{exit}-{id}"), report))
 }
 
-/// Correlate Application Error 1000 only with the game process observed by the supervisor.
-/// Neither a reused PID nor an unrelated crash in the same session is sufficient.
-#[cfg(windows)]
-fn matched_crash(folder: &std::path::Path, run: &Value) -> Option<Value> {
-    use std::{path::PathBuf, time::Duration};
+/// The raw receipt stays local. A later Play can carry exactly one earlier
+/// failure. Do not mix that failure with the current game's result or logs.
+fn game_receipt(folder: &std::path::Path) -> Option<Value> {
+    use std::io::Read;
     let path = folder.join("game-exit.json");
     let meta = path.symlink_metadata().ok()?;
     if reads::linked(&meta) || !meta.is_file() || meta.len() > 4096 {
         return None;
     }
-    let receipt: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    let code = i32::try_from(receipt["code"].as_i64()?).ok()? as u32;
-    if code == 0 || run["game_exit_code"] != receipt["code"] {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(4097)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > 4096 {
         return None;
     }
-    let pid = u32::try_from(receipt["pid"].as_u64()?).ok()?;
-    let start = receipt["started_utc"].as_str().filter(|s| timestamp(s))?;
-    let end = receipt["ended_utc"].as_str().filter(|s| timestamp(s))?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn observed_failure(exit: &Value) -> Option<(u32, u32, &str, &str)> {
+    let code = i32::try_from(exit["code"].as_i64()?).ok()? as u32;
+    let pid = u32::try_from(exit["pid"].as_u64()?).ok()?;
+    let start = exit["started_utc"].as_str().filter(|s| timestamp(s))?;
+    let end = exit["ended_utc"].as_str().filter(|s| timestamp(s))?;
+    (pid != 0 && code != 0 && start <= end).then_some((pid, code, start, end))
+}
+
+fn exit_evidence(
+    manifest: &mut Value,
+    run: &Value,
+    receipt: &Value,
+    mut lookup: impl FnMut(u32, u32, &str, &str) -> Option<Value>,
+) {
+    if receipt["code"] != run["game_exit_code"]
+        || receipt.get("session_id").is_some_and(|id| id != &run["id"])
+    {
+        return;
+    }
+    if let Some((pid, code, start, end)) = observed_failure(receipt)
+        && let Some(event) = lookup(pid, code, start, end)
+    {
+        manifest["windows_application_error"] = event;
+    }
+    let previous = &receipt["previous_failure"];
+    let Some((pid, code, start, end)) = observed_failure(previous) else {
+        return;
+    };
+    let number = previous["game_number"].as_u64().unwrap_or(0);
+    let current = receipt["game_number"].as_u64().unwrap_or(0);
+    if run["action"] != "serve"
+        || !run["id"].as_str().is_some_and(reads::is_session_id)
+        || receipt["session_id"] != run["id"]
+        || previous["session_id"] != run["id"]
+        || number == 0
+        || number >= current
+        || current > u64::from(u32::MAX)
+        || (receipt.get("code").is_some()
+            && !receipt["started_utc"]
+                .as_str()
+                .is_some_and(|time| timestamp(time) && end <= time))
+        || (receipt["pid"] == previous["pid"] && receipt["started_utc"] == previous["started_utc"])
+    {
+        return;
+    }
+    let mut failure = json!({"game_number":number,"game_exit":format!("game-exit-{code:08X}")});
+    if let Some(event) = lookup(pid, code, start, end) {
+        failure["windows_application_error"] = event;
+    }
+    manifest["previous_game_failure"] = failure;
+}
+
+/// Correlate Application Error 1000 only with the game process observed by the supervisor.
+/// Neither a reused PID nor an unrelated crash in the same session is sufficient.
+#[cfg(windows)]
+fn matched_crash(
+    pid: u32,
+    code: u32,
+    start: &str,
+    end: &str,
+    timeout: std::time::Duration,
+) -> Option<Value> {
+    use std::path::PathBuf;
     let query = include_str!("application-error.ps1")
         .replace("GAME_PID", &pid.to_string())
         .replace("GAME_CODE", &format!("{code:08x}"))
@@ -563,7 +643,7 @@ fn matched_crash(folder: &std::path::Path, run: &Value) -> Option<Value> {
             "-Command".into(),
             query,
         ],
-        Duration::from_secs(5),
+        timeout,
     )
     .ok()?;
     if output.code != Some(0) {
@@ -736,5 +816,123 @@ mod tests {
             timeline("2026-10-18T08:18:59.657Z WARN module: timed out account=private\nprivate"),
             "2026-10-18T08:18:59.657Z WARN timed out\nUnstructured lines omitted: 1\n"
         );
+    }
+
+    // Spec: GUI-RUN-003
+    #[test]
+    fn match_each_game_with_its_own_receipt_and_exclude_unattributed_records() {
+        let id = "ab".repeat(16);
+        let run = json!({"id":id,"action":"serve","game_exit_code":-1});
+        let receipt = json!({"session_id":id,"game_number":3,"pid":91,"code":-1,
+            "started_utc":"2026-12-13T05:00:00Z","ended_utc":"2026-12-13T05:15:00Z",
+            "previous_failure":{"session_id":id,"game_number":1,"pid":67,"code":-1073741819,
+                "started_utc":"2026-12-13T03:00:00Z","ended_utc":"2026-12-13T04:00:00Z"}});
+        let mut manifest = json!({});
+        let mut seen = Vec::new();
+        exit_evidence(&mut manifest, &run, &receipt, |pid, code, start, end| {
+            seen.push((pid, code, start.to_owned(), end.to_owned()));
+            (pid == 67).then(|| json!({"module":"NFS16.exe","offset":"000001"}))
+        });
+        assert_eq!(
+            seen,
+            vec![
+                (
+                    91_u32,
+                    u32::MAX,
+                    "2026-12-13T05:00:00Z".to_owned(),
+                    "2026-12-13T05:15:00Z".to_owned()
+                ),
+                (
+                    67_u32,
+                    0xc0000005_u32,
+                    "2026-12-13T03:00:00Z".to_owned(),
+                    "2026-12-13T04:00:00Z".to_owned()
+                )
+            ]
+        );
+        assert!(manifest.get("windows_application_error").is_none());
+        assert_eq!(
+            manifest["previous_game_failure"]["windows_application_error"]["offset"],
+            "000001"
+        );
+        for (field, invalid) in [
+            ("pid", json!(0)),
+            ("code", json!(0)),
+            ("session_id", json!("cc".repeat(16))),
+            ("game_number", json!(3)),
+            ("game_number", json!(0)),
+            ("started_utc", json!("private")),
+            ("ended_utc", json!("2026-12-13T06:00:00Z")),
+        ] {
+            let mut bad = receipt.clone();
+            bad["previous_failure"][field] = invalid;
+            let mut manifest = json!({});
+            exit_evidence(&mut manifest, &run, &bad, |pid, _, _, _| {
+                assert_eq!(pid, 91);
+                None
+            });
+            assert_eq!(manifest, json!({}));
+        }
+        // Legacy latest receipts still work without the two new fields.
+        let legacy = json!({"pid":91,"code":-1,"started_utc":"2026-12-13T05:00:00Z","ended_utc":"2026-12-13T05:15:00Z"});
+        let mut old = json!({});
+        exit_evidence(&mut old, &run, &legacy, |pid, _, _, _| {
+            assert_eq!(pid, 91);
+            Some(json!({"offset":"000002"}))
+        });
+        assert_eq!(old["windows_application_error"]["offset"], "000002");
+        assert!(old.get("previous_game_failure").is_none());
+        let unknown = json!({"id":id,"action":"serve"});
+        let pending =
+            json!({"session_id":id,"game_number":2,"previous_failure":receipt["previous_failure"]});
+        let mut manifest = json!({});
+        exit_evidence(&mut manifest, &unknown, &pending, |pid, _, _, _| {
+            assert_eq!(pid, 67);
+            None
+        });
+        assert_eq!(
+            manifest["previous_game_failure"],
+            json!({"game_number":1,"game_exit":"game-exit-C0000005"})
+        );
+        let mut manifest = json!({});
+        exit_evidence(&mut manifest, &unknown, &receipt, |_, _, _, _| {
+            panic!("stale listing")
+        });
+        assert_eq!(manifest, json!({}));
+    }
+
+    // Spec: GUI-RUN-002, GUI-RUN-003 (the selected manifest; no Windows event reader)
+    #[cfg(not(windows))]
+    #[test]
+    fn selected_export_keeps_the_earlier_game_failure_separate_from_the_latest_exit() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path();
+        let id = "ab".repeat(16);
+        let run = json!({"id":id, "action":"serve", "game_exit_code":0});
+        let receipt = json!({"session_id":id, "game_number":2, "code":0, "pid":321,
+            "started_utc":"2026-12-13T04:05:07Z", "ended_utc":"2026-12-13T04:15:00Z",
+            "previous_failure":{"session_id":id, "game_number":1, "code":-1073741819,
+                "pid":123, "started_utc":"2026-12-13T03:05:06Z",
+                "ended_utc":"2026-12-13T04:05:06Z", "token":"private"}});
+        let path = folder.join("game-exit.json");
+        std::fs::write(&path, receipt.to_string()).unwrap();
+        let export = || {
+            let (label, report) = selected_evidence(folder, &id, &run, None, false).unwrap();
+            assert!(label.contains("game-closed"));
+            assert_eq!(report.files.len(), 1);
+            let manifest: Value = serde_json::from_slice(&report.files[0].1).unwrap();
+            assert_eq!(manifest["game_exit"], "game-closed");
+            assert!(manifest.get("windows_application_error").is_none());
+            assert!(!manifest.to_string().contains("private"));
+            manifest
+        };
+        assert_eq!(
+            export()["previous_game_failure"],
+            json!({"game_number":1,"game_exit":"game-exit-C0000005"})
+        );
+        std::fs::write(&path, format!("{}{}", receipt, " ".repeat(4096))).unwrap();
+        assert!(export().get("previous_game_failure").is_none());
+        std::fs::write(&path, b"{").unwrap();
+        assert!(export().get("previous_game_failure").is_none());
     }
 }
