@@ -12,12 +12,13 @@
 //! accounts, sessions and their records stay the server's.
 
 use super::settings::Settings;
+use crate::diagnostics::{self, Fields, Phase};
 use crate::pin;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::State;
 
@@ -422,11 +423,57 @@ pub async fn manage_save(
     generation: u64,
     destination: Option<PathBuf>,
 ) -> Result<Option<String>, String> {
+    // Opening the folder has its own handoff receipt. Only save changes
+    // need a command result in the launcher journal.
+    let stage = match action {
+        SaveAction::Open => None,
+        SaveAction::Copy => Some("copy"),
+        SaveAction::Reset => Some("reset"),
+        SaveAction::Restore => Some("restore"),
+    };
+    let start = Instant::now();
+    let mut fields = Fields::default();
+    if let Some(stage) = stage {
+        fields = Fields::native_request("save", super::ID, stage);
+        diagnostics::record("save.request", fields.clone());
+    }
+    let result = run_save(
+        app,
+        state,
+        action,
+        (account_id, save_file, generation),
+        destination,
+        &mut fields,
+    )
+    .await;
+    if stage.is_some() {
+        let (event, phase) = if result.is_ok() {
+            ("save.finished", Phase::Finished)
+        } else {
+            ("save.failed", Phase::Failed)
+        };
+        fields.phase = Some(phase);
+        fields.elapsed_ms = Some(start.elapsed().as_millis() as u64);
+        diagnostics::record(event, fields);
+    }
+    result
+}
+
+async fn run_save(
+    app: tauri::AppHandle,
+    state: State<'_, super::AppState>,
+    action: SaveAction,
+    (account_id, save_file, generation): (String, PathBuf, u64),
+    destination: Option<PathBuf>,
+    fields: &mut Fields,
+) -> Result<Option<String>, String> {
+    fields.reason = Some("selected career".into());
     let settings = state.settings();
     if super::profile::saved_account(&app)? != account_id {
         return Err("The displayed career changed. Open the profile again.".into());
     }
     let accounts = displayed_save_folder(&settings, &account_id, &save_file)?;
+    fields.reason = Some("server selection".into());
     let exe = super::server::current()?.path;
     let mut args = super::cli::global_args(&settings);
     if matches!(action, SaveAction::Open) {
@@ -453,6 +500,7 @@ pub async fn manage_save(
         .await?;
         return Ok(None);
     }
+    fields.reason = Some("save request".into());
     args.extend([
         "save-data".into(),
         "--account-id".into(),
@@ -490,22 +538,63 @@ pub async fn manage_save(
         ]),
         _ => return Err("Choose a destination for the save copy.".into()),
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let value = save_result(super::cli::run_json(
-            &exe,
-            &args,
-            super::cli::CHECK_TIMEOUT,
-        )?)?;
-        if value["version"] != 1 || value["account_id"].as_str() != Some(&account_id) {
-            return Err("The server returned a different save.".into());
-        }
-        match &value["copy"] {
-            serde_json::Value::String(path) => Ok(Some(path.clone())),
-            _ => Err("The server did not report the save operation.".into()),
-        }
+    fields.reason = Some("command failed".into());
+    let reply = tauri::async_runtime::spawn_blocking(move || {
+        super::cli::run_json(&exe, &args, super::cli::CHECK_TIMEOUT)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    save_reply(reply, &account_id, fields)
+}
+
+fn save_reply(
+    reply: super::cli::CliResult,
+    account_id: &str,
+    fields: &mut Fields,
+) -> Result<Option<String>, String> {
+    // Reply text can contain a local path or an account ID. Return it to
+    // the player and keep only known classifications in the report.
+    if let super::cli::CliResult::Error { exit, message } = &reply {
+        fields.exit_code = Some(*exit);
+        let reason = match (*exit, message.as_str()) {
+            (1, "This copy has missing or invalid Speedwall data. Choose another copy.") => {
+                "invalid speedwall"
+            }
+            (1, "This copy has missing or invalid Kickback data. Choose another copy.") => {
+                "invalid kickback"
+            }
+            (1, "This copy has missing or invalid Entitlements data. Choose another copy.") => {
+                "invalid entitlements"
+            }
+            (1, "The career or its copy changed. Refresh before confirming.") => {
+                "stale confirmation"
+            }
+            (1, _) => "refused",
+            _ => "command failed",
+        };
+        fields.reason = Some(reason.into());
+    }
+    let value = save_result(reply)?;
+    fields.exit_code = Some(0);
+    if value["version"] != 1 || value["account_id"].as_str() != Some(account_id) {
+        let reason = if value["version"] != 1 {
+            "unexpected version"
+        } else {
+            "unexpected account"
+        };
+        fields.reason = Some(reason.into());
+        return Err("The server returned a different save.".into());
+    }
+    match &value["copy"] {
+        serde_json::Value::String(path) => {
+            fields.reason = Some("completed".into());
+            Ok(Some(path.clone()))
+        }
+        _ => {
+            fields.reason = Some("missing copy".into());
+            Err("The server did not report the save operation.".into())
+        }
+    }
 }
 
 fn save_result(result: super::cli::CliResult) -> Result<serde_json::Value, String> {
@@ -549,6 +638,65 @@ mod tests {
     }
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
+
+    // Spec: GUI-SAV-005 (partly: the failure reason stays visible but private details stay local)
+    #[test]
+    fn save_diagnostics_keep_the_exit_and_omit_private_reply_data() {
+        use super::super::cli::CliResult;
+        use crate::diagnostics::Fields;
+
+        let private = "C:/Users/Example/private-backup";
+        let mut fields = Fields::native_request("save", super::super::ID, "restore");
+        let failure = CliResult::Error {
+            exit: 1,
+            message: format!("Cannot restore {private} for {ID}"),
+        };
+        let error = save_reply(failure, ID, &mut fields).unwrap_err();
+        assert!(error.contains(private));
+        assert_eq!(fields.exit_code, Some(1));
+        assert_eq!(fields.reason.as_deref(), Some("refused"));
+        let report = serde_json::to_string(&fields).unwrap();
+        assert!(!report.contains(private) && !report.contains(ID));
+
+        for (code, message, reason) in [
+            (
+                1,
+                "This copy has missing or invalid Speedwall data. Choose another copy.",
+                "invalid speedwall",
+            ),
+            (5, private, "command failed"),
+        ] {
+            let mut fields = Fields::native_request("save", super::super::ID, "restore");
+            let reply = CliResult::Error {
+                exit: code,
+                message: message.into(),
+            };
+            assert_eq!(save_reply(reply, ID, &mut fields), Err(message.to_owned()));
+            assert_eq!(fields.exit_code, Some(code));
+            assert_eq!(fields.reason.as_deref(), Some(reason));
+        }
+
+        for (account, path, reason) in [
+            ("other", Some(private), "unexpected account"),
+            (ID, None, "missing copy"),
+            (ID, Some(private), "completed"),
+        ] {
+            let mut fields = Fields::native_request("save", super::super::ID, "reset");
+            let reply = CliResult::Ok {
+                value: serde_json::json!({"version":1,"account_id":account,"copy":path}),
+            };
+            let result = save_reply(reply, ID, &mut fields);
+            if reason == "completed" {
+                assert_eq!(result.unwrap().as_deref(), Some(private));
+            } else {
+                assert!(result.is_err());
+            }
+            assert_eq!(fields.exit_code, Some(0));
+            assert_eq!(fields.reason.as_deref(), Some(reason));
+            let report = serde_json::to_string(&fields).unwrap();
+            assert!(!report.contains(private) && !report.contains(ID));
+        }
+    }
 
     #[test]
     fn save_actions_require_the_displayed_local_career_even_for_copied_accounts() {
