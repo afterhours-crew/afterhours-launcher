@@ -9,7 +9,12 @@
 // nested scope. A group (`data-nav-group`, such as a category column)
 // remembers its place: moving into it lands on its current item
 // (`aria-current` or `aria-checked`), else the one last highlighted there,
-// as the console returns to the open category.
+// as the console returns to the open category. Left and right never leave a
+// `data-nav-row` group (a rail of portraits) or a `data-nav-bar` one: their
+// ends are the end. Down
+// from a `data-nav-bar` group (a page's tabs and the icons at its right)
+// reaches the page under it, and up from the page reaches the bar, even when
+// nothing is lined up that way.
 //
 // Items of the row above every screen (`data-nav-top`, the top row's icons)
 // belong to no scope. Up from a screen's top edge reaches them, left and
@@ -291,7 +296,10 @@ function step(
     const i = nearest(mine, pool.map(box), dir);
     return i >= 0 ? pool[i] : undefined;
   };
-  if (!vertical) return pick(others);
+  if (!vertical) {
+    const row = active.closest("[data-nav-row], [data-nav-bar]");
+    return pick(row ? others.filter((el) => row.contains(el)) : others);
+  }
   // An item in no list has no list of its own to stay in. A list inside
   // this one (a row of colour choices, a grid on a page) is part of it, so
   // up and down reach it rather than skipping it; lists beside this one (a
@@ -301,12 +309,16 @@ function step(
     const own = pick(others.filter((el) => group.contains(el)));
     if (own) return own;
   }
-  return pick(
+  const lined = pick(
     others.filter((el) => {
       const b = span(el);
       return b.right > mine.left && b.left < mine.right;
     }),
   );
+  if (lined) return lined;
+  const bar = active.closest("[data-nav-bar]");
+  if (dir === "down") return bar ? pick(others.filter((el) => !bar.contains(el))) : undefined;
+  return bar ? undefined : pick(others.filter((el) => el.closest("[data-nav-bar]")));
 }
 
 function keydown(event: KeyboardEvent) {

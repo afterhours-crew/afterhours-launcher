@@ -21,6 +21,7 @@
     onProfiles,
     waiting = false,
     bare = false,
+    choosing = false,
   }: {
     onNavigate: (view: "home" | "settings", page?: SettingsPage | null) => void;
     /** Open Downloads (components/Downloads.svelte). */
@@ -30,6 +31,8 @@
     waiting?: boolean;
     /** A game's pages: no Afterhours mark and no clock, only the icons. */
     bare?: boolean;
+    /** Choosing a profile, as the console's user screen: the mark and the clock, nothing to open. */
+    choosing?: boolean;
   } = $props();
 
   let now = $state(new Date());
@@ -41,7 +44,12 @@
 </script>
 
 <header data-tauri-drag-region>
-  {#if !bare}
+  {#if choosing}
+    <span class="brand">
+      <span class="badge"><Mark height={11} /></span>
+      <span class="name">Afterhours</span>
+    </span>
+  {:else if !bare}
     <button type="button" class="brand" onclick={() => onNavigate("home")} aria-label="Games">
       <span class="badge"><Mark height={11} /></span>
       <span class="name">Afterhours</span>
@@ -51,7 +59,7 @@
   {/if}
 
   <div class="icons">
-    {#if waiting}
+    {#if waiting && !choosing}
       <button
         type="button"
         class="icon"
@@ -68,7 +76,7 @@
   </div>
 
   <div class="right">
-    {#if profiles.active}
+    {#if profiles.active && !choosing}
       <button
         type="button"
         class="icon"

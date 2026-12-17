@@ -24,6 +24,7 @@
   /* Row sizes. Full size on the launcher's own screens; a game's page sets
      the compact sizes (.ps-compact) so more of a section fits. */
   --ps-row-height: 64px;
+  --ps-inset: 18px;
   --ps-row-pad: 10px 18px;
   --ps-row-font: 20px;
   --ps-value-font: 15px;
@@ -40,6 +41,7 @@
 }
 .ps-compact {
   --ps-row-height: 44px;
+  --ps-inset: 14px;
   --ps-row-pad: 7px 14px;
   --ps-row-font: 15px;
   --ps-value-font: 13px;
@@ -188,8 +190,8 @@ html[data-pointer] [data-nav-passive]:focus::before {
 .ps-row::after {
   content: "";
   position: absolute;
-  left: 18px;
-  right: 18px;
+  left: var(--ps-inset);
+  right: var(--ps-inset);
   bottom: -1px;
   height: 1px;
   background: var(--ps-line);

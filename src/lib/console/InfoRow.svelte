@@ -49,8 +49,8 @@
   .info::after {
     content: "";
     position: absolute;
-    left: 18px;
-    right: 18px;
+    left: var(--ps-inset);
+    right: var(--ps-inset);
     bottom: -1px;
     height: 1px;
     background: var(--ps-line);

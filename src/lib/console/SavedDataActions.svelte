@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { GameSaveData } from "$lib/games/module";
+  import Bar from "./Bar.svelte";
   import Dialog from "./Dialog.svelte";
   import Notice from "./Notice.svelte";
   import Row from "./Row.svelte";
@@ -10,7 +11,19 @@
     operation: "reset" | "restore";
     source?: string;
   } | null>(null);
-  let busy = $state(false);
+  // The rows stay choosable while one works, so the highlight keeps its
+  // place; a press then does nothing (run). What is under way shows under them.
+  let working = $state<string | null>(null);
+  // A replaced save is read again before the new one shows: its rows stay.
+  let held = $state<GameSaveData | null>(null);
+  let shown = $derived(save ?? held);
+  const DOING = {
+    open: "Opening the save folder",
+    copy: "Saving a copy",
+    chooseRestore: "Choosing a copy",
+    restore: "Restoring your progress",
+    reset: "Resetting your progress",
+  } as const;
   let note = $state<{ kind: "done" | "warn"; text: string } | null>(null);
 
   async function run(
@@ -19,8 +32,9 @@
     source?: string,
   ) {
     confirm = null;
-    if (busy || target.id !== save?.id || (operation !== "open" && save.readOnly)) return;
-    busy = true;
+    if (working || target.id !== save?.id || (operation !== "open" && save.readOnly)) return;
+    working = DOING[operation];
+    held = target;
     note = null;
     try {
       if (operation === "chooseRestore") {
@@ -46,33 +60,43 @@
     } catch (e) {
       note = { kind: "warn", text: String(e instanceof Error ? e.message : e) };
     } finally {
-      busy = false;
+      working = null;
+      held = null;
     }
   }
 </script>
 
-{#if save}
-  {@const target = save}
-  <Row label="Open save folder" disabled={busy} chevron onclick={() => void run(target, "open")} />
+{#if shown}
+  {@const target = shown}
+  <Row label="Open Save Folder" chevron onclick={() => void run(target, "open")} />
   <Row
-    label="Save a copy"
-    disabled={busy || !!save.readOnly}
+    label="Save a Copy"
+    description="Keeps this career in a folder you choose."
+    disabled={!!target.readOnly}
     chevron
     onclick={() => void run(target, "copy")}
   />
   <Row
-    label="Restore a copy"
+    label="Restore a Copy"
+    description="Goes back to a copy you saved. Your progress now is kept as a recovery copy."
     chevron
-    disabled={busy || !!save.readOnly}
+    disabled={!!target.readOnly}
     onclick={() => void run(target, "chooseRestore")}
   />
   <Row
-    label="Reset progress"
-    disabled={busy || !!save.readOnly}
-    onclick={() => (confirm = { target, operation: "reset" })}
+    label="Reset Progress"
+    description="Starts the game from the beginning. Your progress now is kept as a recovery copy."
+    disabled={!!target.readOnly}
+    onclick={() => {
+      if (!working) confirm = { target, operation: "reset" };
+    }}
   />
-  {#if save.readOnly}<Notice>{save.readOnly}</Notice>{/if}
+  {#if target.readOnly}<Notice>{target.readOnly}</Notice>{/if}
 {/if}
+{#if working}<div class="working" role="status">
+    <span>{working}…</span>
+    <Bar value={null} label={working} />
+  </div>{/if}
 {#if note}<Notice kind={note.kind}>{note.text}</Notice>{/if}
 {#if confirm && confirm.target.id === save?.id}
   {@const target = confirm.target}
@@ -93,3 +117,14 @@
     A recovery copy will be saved first.
   </Dialog>
 {/if}
+
+<style>
+  .working {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: var(--ps-info-pad);
+    font-size: var(--ps-note-font);
+    color: var(--ps-soft);
+  }
+</style>

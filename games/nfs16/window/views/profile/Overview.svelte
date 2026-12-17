@@ -2,11 +2,11 @@
   import { passive } from "$lib/console/passive";
   import IconArchive from "@tabler/icons-svelte/icons/archive";
   import IconFlag3 from "@tabler/icons-svelte/icons/flag-3";
-  import IconMap2 from "@tabler/icons-svelte/icons/map-2";
   import IconUserEdit from "@tabler/icons-svelte/icons/user-edit";
   import type { Profile } from "../../api/types";
-  import { driverIdentity, driverPicture } from "../../state/driver-picture";
+  import { driverIdentity, driverPortrait } from "../../state/driver-picture";
   import Avatar from "$lib/console/Avatar.svelte";
+  import Bar from "$lib/console/Bar.svelte";
   import CarImage from "../../components/CarImage.svelte";
   import CountUp from "../../components/CountUp.svelte";
   import InfoRow from "$lib/console/InfoRow.svelte";
@@ -16,6 +16,7 @@
   import { carPicture } from "../../state/carimages";
   import { carName, garageList } from "../../state/cars";
   import { formatCount, formatMoney } from "$lib/state/format";
+  import { router } from "$lib/state/router.svelte";
   import {
     collectionRows,
     driverCard,
@@ -71,12 +72,7 @@
 
 <div class="ps-section">Driver</div>
 <div class="who" use:passive>
-  <Avatar
-    src={driverPicture()}
-    name={driverIdentity()?.name ?? card.name}
-    color={driverIdentity()?.picture}
-    size={56}
-  />
+  <Avatar {...driverPortrait(card.name)} size={56} />
   <span class="names">
     <span class="name">{driverIdentity()?.name ?? card.name}</span>
     {#if card.subline}<span class="subline">{card.subline}</span>{/if}
@@ -100,26 +96,24 @@
       <span>{progress.title}</span>
       <span class="soft">{progress.detail}</span>
     </div>
-    <div
-      class="bar"
-      role="progressbar"
-      aria-label={progress.nextLevel ? `Progress to REP level ${progress.nextLevel}` : "REP level"}
-      aria-valuemin="0"
-      aria-valuemax={progress.span}
-      aria-valuenow={progress.into}
-    >
-      <div class="fill" style="width: {Math.round(progress.fraction * 100)}%"></div>
-    </div>
+    <Bar
+      value={progress.fraction}
+      label={progress.nextLevel ? `Progress to REP level ${progress.nextLevel}` : "REP level"}
+    />
   </div>
 {/if}
-<Row
-  label="Launcher profile"
-  description="Open the player profile linked to this driver."
-  chevron
-  onclick={() => go("profile", "edit-driver")}
->
-  {#snippet icon()}<IconUserEdit size={22} stroke={1.6} />{/snippet}
-</Row>
+{#if driverIdentity()}
+  <Row
+    label="Your Profile"
+    description="Your name and picture, shared by every game."
+    chevron
+    onclick={() => router.go("player")}
+  >
+    {#snippet icon()}<IconUserEdit size={22} stroke={1.6} />{/snippet}
+  </Row>
+{:else}
+  <Notice>This server manages its own driver.</Notice>
+{/if}
 
 {#if summary}
   <div class="ps-section">Story</div>
@@ -241,7 +235,7 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 6px 18px 10px;
+    padding: 6px var(--ps-inset) 10px;
   }
   .names {
     min-width: 0;
@@ -262,7 +256,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 14px 18px;
+    padding: var(--ps-info-pad);
     border-bottom: 1px solid var(--ps-line);
   }
   .progress-text {
@@ -270,17 +264,10 @@
     flex-wrap: wrap;
     justify-content: space-between;
     gap: 4px 12px;
-    font-size: 17px;
-  }
-  .bar,
-  .fill {
-    min-width: 6px;
-    height: 100%;
-    border-radius: 3px;
-    background: var(--ps-text);
+    font-size: var(--ps-info-font);
   }
   .block {
-    margin: 8px 18px;
+    margin: 8px var(--ps-inset);
     padding: 14px 16px;
     border-radius: var(--ps-radius);
     background: rgba(255, 255, 255, 0.04);
@@ -307,7 +294,7 @@
   }
   .picture {
     width: 360px;
-    max-width: calc(100% - 36px);
-    margin: 4px 18px 8px;
+    max-width: calc(100% - 2 * var(--ps-inset));
+    margin: 4px var(--ps-inset) 8px;
   }
 </style>

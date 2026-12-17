@@ -3,14 +3,14 @@
   import IconPlus from "@tabler/icons-svelte/icons/plus";
   import AvatarPicker from "$lib/console/AvatarPicker.svelte";
   import Avatar from "$lib/console/Avatar.svelte";
+  import Bar from "$lib/console/Bar.svelte";
   import Button from "$lib/console/Button.svelte";
   import Dialog from "$lib/console/Dialog.svelte";
   import Notice from "$lib/console/Notice.svelte";
   import PortraitRail from "$lib/console/PortraitRail.svelte";
   import TextField from "$lib/console/TextField.svelte";
   import { navScope } from "$lib/console/focus";
-  import Mark from "$lib/components/Mark.svelte";
-  import WindowControls from "$lib/components/WindowControls.svelte";
+  import HintBar from "$lib/components/HintBar.svelte";
   import { profiles } from "$lib/state/profiles.svelte";
   import {
     pictures,
@@ -21,6 +21,10 @@
     type Profiles,
   } from "$lib/state/profiles";
 
+  // Who is playing, as the console's user screen: the portraits in a row,
+  // Create Profile first, and the buttons that work along the bottom
+  // (Options edits the highlighted profile). Making or editing a profile is
+  // a picture and a name, one screen each.
   let {
     onDone,
     onSave,
@@ -34,16 +38,20 @@
   let highlighted = $state(untrack(() => profiles.active?.id ?? profiles.data.people[0]?.id ?? 0));
   let editing = $state<number | null>(null);
   let name = $state("");
-  let picture = $state<Picture>("peach");
+  let picture = $state<Picture>(pictures[0].id);
   let image = $state<string>();
-  let highlightedPicture = $state<Picture>("peach");
+  let highlightedPicture = $state<Picture>(pictures[0].id);
   let deleting = $state(false);
   let busy = $state(false);
   let problem = $state("");
   let people = $derived(profiles.data.people);
   let options = $derived([
-    { id: 0, label: "Create profile" },
-    ...people.map((p) => ({ id: p.id, label: p.name })),
+    { id: 0, label: "Create Profile" },
+    ...people.map((p) => ({
+      id: p.id,
+      label: p.name,
+      note: p.id === profiles.data.active ? "Active" : undefined,
+    })),
   ]);
   let target = $derived(people.find((p) => p.id === highlighted));
   $effect(() => {
@@ -54,9 +62,10 @@
     if (editActive && profiles.active) edit(profiles.active);
   });
   function edit(person?: Person) {
+    if (busy) return;
     problem = "";
     editing = person?.id ?? null;
-    picture = person?.picture ?? "peach";
+    picture = person?.picture ?? pictures[0].id;
     image = person?.image;
     highlightedPicture = picture;
     name = person?.name ?? "";
@@ -70,13 +79,22 @@
     else if (step === "name") step = editing ? "choose" : "picture";
     else if (profiles.active) onDone();
   }
+  // Back to where the change was started: the profile page, or the row of
+  // portraits with the one that was changed (or the active one) highlighted.
   async function save(next: Profiles) {
     if (busy) return;
     busy = true;
     problem = "";
+    const changed = editing;
     try {
       await onSave(next);
-      if (!profiles.needsRestart) onDone();
+      if (profiles.needsRestart) return;
+      if (changed === null || editActive || !profiles.active) onDone();
+      else {
+        editing = null;
+        highlighted = people.some((p) => p.id === changed) ? changed : profiles.active.id;
+        step = "choose";
+      }
     } catch (e) {
       problem = String(e instanceof Error ? e.message : e);
     } finally {
@@ -84,70 +102,87 @@
     }
   }
   function choose(id: number) {
+    if (busy) return;
     if (id === 0) edit();
     else if (id === profiles.data.active) onDone();
     else void save({ ...profiles.data, active: id, revision: profiles.data.revision + 1 });
   }
+
+  // Options edits the highlighted profile, as the hint says.
+  function options_() {
+    if (step === "choose" && !deleting && !busy && target) edit(target);
+  }
+  $effect(() => {
+    window.addEventListener("console-options", options_);
+    return () => window.removeEventListener("console-options", options_);
+  });
+  let leaves = $derived(step !== "choose" || profiles.active !== undefined);
+  let hints = $derived(
+    !profiles.loaded || profiles.needsRestart
+      ? []
+      : [
+          { key: "Enter", label: "Select" },
+          ...(leaves ? [{ key: "Esc", label: "Back", action: back }] : []),
+          ...(step === "choose" && target
+            ? [{ key: "O", label: "Edit Profile", action: options_ }]
+            : []),
+        ],
+  );
 </script>
 
-<header data-tauri-drag-region>
-  <span class="brand"><Mark height={15} /> Afterhours</span><WindowControls />
-</header>
 <main class="profiles">
   {#key profiles.loaded && step}
-    <section class="content" class:advance={step !== "choose"} use:navScope={{ onBack: back }}>
+    <section class="content ps-enter" use:navScope={{ onBack: back }}>
       {#if profiles.needsRestart}
-        <h1>Opening your profile</h1>
-        {#if problem}<Button
-            label="Restart launcher"
+        <h1>Opening Your Profile</h1>
+        {#if problem}
+          <Notice kind="warn">{problem}</Notice>
+          <Button
+            label="Restart Launcher"
             onclick={() => profiles.restart().catch((e) => (problem = String(e)))}
-          />{/if}
+          />
+        {:else}
+          <div class="wait"><Bar value={null} label="Opening your profile" /></div>
+        {/if}
       {:else if !profiles.loaded}
-        {#if profiles.error}<Notice kind="warn">{profiles.error}</Notice><Button
-            label="Try again"
-            onclick={() => profiles.load()}
-          />{/if}
+        {#if profiles.error}
+          <h1>Could Not Open Your Profiles</h1>
+          <Notice kind="warn">{profiles.error}</Notice>
+          <Button label="Try Again" onclick={() => profiles.load()} />
+        {/if}
       {:else if step === "choose"}
-        <h1>{people.length ? "Choose a profile" : "Welcome to Afterhours"}</h1>
-        <PortraitRail
-          label="Profiles"
-          items={options}
-          bind:highlighted
-          onchoose={choose}
-          disabled={busy}
-        >
-          {#snippet portrait(id)}
-            {@const person = people.find((p) => p.id === id)}
-            {#if person}<Avatar
-                src={person.image}
-                name={person.picture}
-                color={person.picture}
-                size={132}
-              />{:else}<IconPlus size={52} stroke={1.4} />{/if}
-          {/snippet}
-        </PortraitRail>
-        <div class="actions">
-          {#if target}<Button
-              label="Edit profile"
-              disabled={busy}
-              onclick={() => edit(target)}
-            />{/if}
-          {#if profiles.active}<Button label="Back" disabled={busy} onclick={onDone} />{/if}
+        <h1>{people.length ? "Switch Profile" : "Welcome to Afterhours"}</h1>
+        <p class="sub">{people.length ? "Who's playing?" : "Create a profile to get started."}</p>
+        <div class="rail">
+          <PortraitRail label="Profiles" items={options} bind:highlighted onchoose={choose}>
+            {#snippet portrait(id)}
+              {@const person = people.find((p) => p.id === id)}
+              {#if person}<Avatar
+                  src={person.image}
+                  name={person.picture}
+                  color={person.picture}
+                  size={202}
+                />{:else}<IconPlus size={64} stroke={2} />{/if}
+            {/snippet}
+          </PortraitRail>
         </div>
       {:else if step === "picture"}
-        <h1>Choose your picture</h1>
-        <PortraitRail
-          label="Profile pictures"
-          items={[...pictures]}
-          bind:highlighted={highlightedPicture}
-          onchoose={(id) => {
-            picture = id;
-            image = undefined;
-            step = "name";
-          }}
-        >
-          {#snippet portrait(id)}<Avatar name={id} color={id} size={132} />{/snippet}
-        </PortraitRail>
+        <h1>Choose a Picture</h1>
+        <p class="sub">Pick one of these, or use an image from this PC.</p>
+        <div class="rail">
+          <PortraitRail
+            label="Profile pictures"
+            items={[...pictures]}
+            bind:highlighted={highlightedPicture}
+            onchoose={(id) => {
+              picture = id;
+              image = undefined;
+              step = "name";
+            }}
+          >
+            {#snippet portrait(id)}<Avatar name={id} color={id} size={202} />{/snippet}
+          </PortraitRail>
+        </div>
         <div class="actions">
           <AvatarPicker
             onpick={(src) => {
@@ -155,22 +190,22 @@
               step = "name";
             }}
           />
-          <Button label="Back" onclick={back} />
         </div>
       {:else}
-        <h1>{editing ? "Edit profile" : "Create your profile"}</h1>
+        <h1>{editing ? "Edit Profile" : "Create Your Profile"}</h1>
         <button
           type="button"
-          class="change-picture ps-hl"
-          aria-label="Change profile picture"
+          class="change-picture"
+          aria-label="Change picture"
           data-nav
-          disabled={busy}
           onclick={() => {
+            if (busy) return;
             highlightedPicture = picture;
             step = "picture";
           }}
         >
-          <Avatar src={image} name={picture} color={picture} size={112} />
+          <Avatar src={image} name={picture} color={picture} size={147} />
+          <span class="change">Change Picture</span>
         </button>
         <div class="field">
           <TextField
@@ -182,23 +217,29 @@
           />
         </div>
         <div class="actions">
-          <Button label="Back" disabled={busy} onclick={back} />
           <Button
-            label={editing ? "Save changes" : "Create profile"}
-            disabled={!name.trim() || busy}
+            wide
+            label={editing ? "Save Changes" : "Create Profile"}
+            disabled={!name.trim()}
             onclick={() => save(putProfile(profiles.data, editing, name, picture, image))}
           />
           {#if editing}<Button
-              label="Remove profile"
-              disabled={busy}
-              onclick={() => (deleting = true)}
+              wide
+              label="Remove Profile"
+              onclick={() => {
+                if (!busy) deleting = true;
+              }}
             />{/if}
         </div>
       {/if}
-      {#if problem}<Notice kind="warn">{problem}</Notice>{/if}
+      {#if busy && !profiles.needsRestart}<div class="wait">
+          <Bar value={null} label="Saving" />
+        </div>{/if}
+      {#if problem && !profiles.needsRestart}<Notice kind="warn">{problem}</Notice>{/if}
     </section>
   {/key}
 </main>
+<HintBar {hints} />
 {#if deleting}
   <Dialog
     title="Remove {people.find((p) => p.id === editing)?.name}?"
@@ -206,7 +247,7 @@
     buttons={[
       { label: "Cancel", action: () => (deleting = false) },
       {
-        label: "Remove profile",
+        label: "Remove",
         action: () => {
           deleting = false;
           if (editing) void save(removeProfile(profiles.data, editing));
@@ -217,27 +258,15 @@
 {/if}
 
 <style>
-  header {
-    display: flex;
-    justify-content: space-between;
-    align-items: start;
-    padding: 8px 8px 0 56px;
-    z-index: 1;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-top: 24px;
-    font-size: 15px;
-    color: var(--ps-text);
-  }
+  /* The console's user screen, at 1280 x 720: the title's middle at 110 px,
+     the line under it at 163, the portraits' middle at 365. The room a
+     taller window has goes above it (--centre, App.svelte). */
   .profiles {
-    position: relative;
     flex: 1;
     min-height: 0;
-    display: grid;
-    align-items: center;
+    overflow-x: clip;
+    overflow-y: auto;
+    padding-top: calc(30px + var(--centre, 0px));
     text-align: center;
     color: var(--ps-text);
   }
@@ -247,41 +276,57 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 22px;
-    padding-bottom: 64px;
   }
   h1 {
-    font-weight: 400;
+    margin: 0;
     font-size: 36px;
-    margin: 0 0 14px;
+    font-weight: 400;
+    line-height: 1.3;
   }
-  .advance {
-    animation: enter-step var(--motion-base) var(--ease-out) both;
+  .sub {
+    margin: 18px 0 0;
+    font-size: 18px;
+    line-height: 1.3;
+    color: var(--ps-soft);
   }
-  @keyframes enter-step {
-    from {
-      opacity: 0;
-      transform: translateX(20px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+  .rail {
+    width: 100%;
+    margin-top: 78px;
   }
   .field {
-    width: 460px;
+    width: 520px;
+    margin-top: 26px;
     text-align: left;
   }
   .actions {
     display: flex;
-    justify-content: center;
-    gap: 16px;
-    min-height: 48px;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    margin-top: 28px;
+  }
+  .wait {
+    width: 260px;
+    margin-top: 28px;
   }
   .change-picture {
-    padding: 8px;
-    border-radius: 50%;
+    margin-top: 44px;
     display: grid;
-    place-items: center;
+    justify-items: center;
+    gap: 10px;
+    color: var(--ps-soft);
+  }
+  .change-picture :global(.avatar) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+  .change-picture:focus :global(.avatar) {
+    outline-color: var(--ps-text);
+  }
+  .change-picture:focus {
+    color: var(--ps-text);
+  }
+  .change {
+    font-size: 15px;
   }
 </style>

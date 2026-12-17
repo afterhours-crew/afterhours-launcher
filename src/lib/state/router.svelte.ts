@@ -15,6 +15,8 @@ import {
 export class Router {
   route = $state<Route>(HOME);
   private fromPlayerGames = false;
+  /** Where the player's profile was opened from; Back returns there. */
+  private beforePlayer: Route = HOME;
   private games: readonly GameRoutes[] = [];
 
   /**
@@ -31,6 +33,12 @@ export class Router {
   }
 
   private select(next: Route): void {
+    // A game opened from the profile goes back to it: that return keeps the
+    // place the profile itself was opened from.
+    const returning = this.route.view === "game" && this.fromPlayerGames;
+    if (next.view === "player" && this.route.view !== "player" && !returning) {
+      this.beforePlayer = this.route.view === "setup" ? HOME : this.route;
+    }
     if (next.view !== "game" || this.route.view !== "game" || next.game !== this.route.game) {
       this.fromPlayerGames =
         next.view === "game" && this.route.view === "player" && this.route.section === "games";
@@ -41,6 +49,11 @@ export class Router {
   leaveGame(): void {
     if (this.fromPlayerGames) this.go("player", "games");
     else this.go("home");
+  }
+
+  /** Back from the player's profile: the screen it was opened from. */
+  leavePlayer(): void {
+    this.show(this.beforePlayer);
   }
 
   private show(next: Route): void {

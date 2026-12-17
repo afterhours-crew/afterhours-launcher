@@ -64,7 +64,7 @@
 
 <style>
   .ps-value {
-    max-width: 50%;
+    max-width: 75%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

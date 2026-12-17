@@ -344,7 +344,7 @@ Pass the target explicitly to every operation that reads, starts or changes the 
 
 Expose `GameModule.savedData` for a local save. Its `GameSaveData` supplies the player's display name, a selection token that changes with the save revision, an optional reason controls are read-only, and `openFolder`, `saveCopy`, `chooseCopy`, `restoreCopy`, and `resetProgress`. Return `null` when local management is unavailable. Use `profileLinks` for game-specific details. Both the Games tab and in-game profile use the same controls.
 
-Open reveals the selected save's folder. Copy creates a self-contained snapshot. Restore lets the player choose a copy and shows its source in the confirmation. The backend accepts only a validated copy for the assigned career. Reset installs the game's full starting progress under that same identity. For either replacement, confirm the player and game, acquire exclusive ownership, recheck the displayed revision, create a recoverable copy, and commit all progression together. Return the recovery location and refresh the view. The NFS adapter accepts its 0.6.3 standalone backup folders. A launcher-owned private idle host can release its writer for maintenance. Active games and shared or foreign hosts require the player to resolve the conflict.
+Open reveals the selected save's folder. Copy creates a self-contained snapshot. Restore lets the player choose a copy and shows its source in the confirmation. The backend accepts only a validated copy for the assigned career. Reset installs the game's full starting progress under that same identity. For either replacement, confirm the player and game, acquire exclusive ownership, recheck the displayed revision, create a recoverable copy, and commit all progression together. Return the recovery location and refresh the view. The NFS adapter accepts its 0.6.3 standalone backup folders. A launcher-owned private idle host can release its writer for maintenance. The game starts that host again afterwards, whether the change was made or refused. Active games and shared or foreign hosts require the player to resolve the conflict.
 
 The first identity inherits existing game settings and imported progress. The storage
 adapter imports any legacy data before that profile is opened.
@@ -353,7 +353,9 @@ Additional identities get distinct storage for every game. Removing an identity 
 its ID and keeps its files on disk. Components, launcher updates and consent remain shared.
 
 A game that owns a running session implements `GameModule.beforeProfileSwitch()`. It can
-reject a switch with a message or finish work before returning. Once the registry saves
+reject a switch with a message or finish work before returning. When the switch does not
+happen after all (another game refused it, or the registry could not be saved), the shell calls
+`resumeProfile()` so the game takes back into use what it released. Once the registry saves
 the new selection, the launcher reopens with the new profile. In-flight backend commands
 stay bound to the profile that started them.
 

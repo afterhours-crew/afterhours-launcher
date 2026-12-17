@@ -246,6 +246,20 @@ export class Session {
     }
   }
 
+  /**
+   * Host again after something stopped this PC's own server for a moment
+   * (a save copied or replaced, a profile switch that did not happen). A
+   * server that kept running is left alone.
+   */
+  async resumeHost(): Promise<void> {
+    if (!inTauri || !this.hostsOnOpen()) return;
+    this.setStatus(statusFromResult(await api.sessionStatus()));
+    if (isLive(this.status?.state)) return;
+    // The record says it ended; its process follows within moments.
+    if (!(await this.ended(RESTART_WAIT_MS))) return;
+    await this.start("serve");
+  }
+
   /** Whether opening the launcher starts this PC's own server. */
   private hostsOnOpen(): boolean {
     const game = this.settings.game_dir;

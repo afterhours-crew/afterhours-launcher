@@ -8,6 +8,8 @@ import { driverSave } from "./saved-data";
 const mocks = vi.hoisted(() => ({
   actions: vi.fn(),
   api: { manageSave: vi.fn(), profile: vi.fn() },
+  resumeHost: vi.fn(async () => {}),
+  status: null as null | { state: string },
 }));
 vi.mock("$lib/api/tauri", () => ({ inTauri: true }));
 vi.mock("../api/tauri", () => ({ api: mocks.api }));
@@ -15,6 +17,10 @@ vi.mock("./session.svelte", () => ({
   session: {
     info: { server: { capabilities: ["profile", "profile-saves"] } },
     settings: { server: null },
+    get status() {
+      return mocks.status;
+    },
+    resumeHost: mocks.resumeHost,
   },
 }));
 vi.mock("$lib/console/SavedDataActions.svelte", () => ({ default: mocks.actions }));
@@ -40,4 +46,34 @@ it.each(["reset", "restore"])("keeps save actions mounted during %s refresh", as
   expect(mocks.actions.mock.calls[0]?.[1]).toMatchObject({ save: null });
   expect(path).toBe("backup-folder");
   expect(records.profile).toMatchObject({ kind: "ready", value: { save: next } });
+});
+
+// Spec: GUI-SAV-004 (partly: the launcher's idle server is stopped for the change only)
+it("hosts again after a save change, refused or not, and not after opening the folder", async () => {
+  vi.clearAllMocks();
+  records.profile = { kind: "ready", value: SAMPLE_PROFILE };
+  mocks.api.profile.mockResolvedValue({ kind: "ok", value: SAMPLE_PROFILE });
+  mocks.status = { state: "ready" };
+  mocks.api.manageSave.mockResolvedValueOnce(null);
+  await driverSave()!.openFolder();
+  expect(mocks.resumeHost).not.toHaveBeenCalled();
+  mocks.api.manageSave.mockRejectedValueOnce(new Error("The career changed."));
+  await expect(driverSave()!.resetProgress()).rejects.toThrow("The career changed.");
+  expect(mocks.resumeHost).toHaveBeenCalledTimes(1);
+  mocks.api.manageSave.mockResolvedValueOnce("backup");
+  await driverSave()!.resetProgress();
+  expect(mocks.resumeHost).toHaveBeenCalledTimes(2);
+  mocks.status = null;
+  mocks.api.manageSave.mockResolvedValueOnce("backup");
+  await driverSave()!.resetProgress();
+  expect(mocks.resumeHost).toHaveBeenCalledTimes(2);
+});
+
+it("says the server is not ready instead of asking it to make room", async () => {
+  vi.clearAllMocks();
+  records.profile = { kind: "ready", value: SAMPLE_PROFILE };
+  mocks.status = { state: "preparing" };
+  await expect(driverSave()!.resetProgress()).rejects.toThrow(/starting or stopping/);
+  expect(mocks.api.manageSave).not.toHaveBeenCalled();
+  mocks.status = null;
 });

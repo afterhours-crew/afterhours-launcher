@@ -113,20 +113,20 @@ export const game: GameModule = {
     const save = current(records.profile)?.save;
     const data = session.settings.data_dir ?? session.info?.data_dir;
     const rows = [];
-    if (remote) rows.push({ label: "Save host", value: remote.url });
+    if (remote) rows.push({ label: "Save Host", value: remote.url });
     if (save?.path)
       rows.push({
-        label: remote ? "Save file on server" : "Save file",
+        label: remote ? "Save File on Server" : "Save File",
         value: save.path,
         path: true,
       });
-    else if (!remote && data) rows.push({ label: "Save data folder", value: data, path: true });
+    else if (!remote && data) rows.push({ label: "Save Data Folder", value: data, path: true });
     else
       rows.push({
-        label: "Save location",
+        label: "Save Location",
         value: remote ? "Managed by the server" : "Unavailable",
       });
-    if (save) rows.push({ label: "Last saved", value: saveFacts(save, new Date()).saved });
+    if (save) rows.push({ label: "Last Saved", value: saveFacts(save, new Date()).saved });
     return rows;
   },
 
@@ -135,10 +135,10 @@ export const game: GameModule = {
   },
   get profileLinks() {
     const links: { label: string; section: string; sub?: string }[] = [
-      { label: "Open driver profile", section: "profile", sub: "overview" },
+      { label: "Driver Profile", section: "profile", sub: "overview" },
     ];
     if (!session.settings.server && (session.running || isLive(session.status?.state)))
-      links.push({ label: "Open server controls", section: "server" });
+      links.push({ label: "Server Controls", section: "server" });
     return links;
   },
 
@@ -163,6 +163,7 @@ export const game: GameModule = {
     if (!result.allowed)
       throw new Error("Close the running game session before switching profiles.");
   },
+  resumeProfile: () => session.resumeHost(),
   start,
   updates: {
     serverTag: () => session.serverTag,

@@ -61,14 +61,28 @@
   let intro = $state(true);
   onMount(() => {
     if (reducedMotion()) intro = false;
+    // It covers the window, so it never depends on its animation ending.
+    const timer = setTimeout(() => (intro = false), 1500);
+    return () => clearTimeout(timer);
   });
   async function saveProfiles(next: ProfileRegistry) {
-    if (inTauri && profiles.active && next.active !== profiles.data.active) {
-      if (components.working || updater.holdsPlay)
-        throw new Error("Wait for the current update to finish.");
-      for (const game of GAMES) await game.beforeProfileSwitch?.();
+    // What each game stopped for the switch, put back if it does not happen.
+    const undo: (() => Promise<void>)[] = [];
+    try {
+      if (inTauri && profiles.active && next.active !== profiles.data.active) {
+        if (components.working || updater.holdsPlay)
+          throw new Error("Wait for the current update to finish.");
+        for (const game of GAMES) {
+          if (!game.beforeProfileSwitch) continue;
+          if (game.resumeProfile) undo.push(() => game.resumeProfile!());
+          await game.beforeProfileSwitch();
+        }
+      }
+      await profiles.save(next);
+    } catch (e) {
+      if (!profiles.needsRestart) await Promise.allSettled(undo.map((resume) => resume()));
+      throw e;
     }
-    await profiles.save(next);
   }
 
   let managingProfiles = $state<"choose" | "edit" | null>(null);
@@ -195,7 +209,7 @@
           : [
               {
                 key: "Enter",
-                label: homeEnd === "settings" ? "Settings" : "Add a game",
+                label: homeEnd === "settings" ? "Settings" : "Add a Game",
                 action: () => onOpen(library.picked),
               },
             ]
@@ -207,7 +221,13 @@
             // A section with pages has tabs across the top: the shoulders switch them.
             ...(section?.subs ? [{ key: "Q E", label: "Tabs" }] : []),
           ]
-        : [{ key: "Esc", label: "Back", action: () => router.go("home") }],
+        : view === "player"
+          ? [
+              { key: "Enter", label: "Select" },
+              { key: "Esc", label: "Back", action: () => router.leavePlayer() },
+              { key: "Q E", label: "Tabs" },
+            ]
+          : [{ key: "Esc", label: "Back", action: () => router.go("home") }],
   );
 
   // Downloads, behind the top row's icon: the launcher and each game's
@@ -293,13 +313,14 @@
       <ArtWash src={addCover} />
     {/if}
   </div>
-  {#if !showProfiles && !setup && view !== "kit"}
+  {#if showProfiles || (!setup && view !== "kit")}
     <TopBar
+      choosing={Boolean(showProfiles)}
       onNavigate={(v, page) => router.go(v, page)}
       onProfiles={() => router.go("player")}
       onDownloads={() => (downloadsOpen = true)}
       waiting={somethingWaits(downloads) || downloadsOpen}
-      bare={gameView}
+      bare={gameView && !showProfiles}
     />
   {/if}
 
@@ -407,16 +428,6 @@
 </div>
 
 <style>
-  .window > .intro {
-    position: absolute;
-    inset: 0;
-    z-index: 4;
-    display: grid;
-    place-items: center;
-    pointer-events: none;
-    background: var(--graphite);
-    animation: arrival 560ms var(--ease-out) both;
-  }
   @keyframes arrival {
     0%,
     28% {
@@ -439,6 +450,18 @@
   .window > :global(:not(:first-child)) {
     position: relative;
     z-index: 1;
+  }
+  /* The mark on opening covers the window. It follows the rule above, which
+     would otherwise give it a place in the column and squeeze the page. */
+  .window > .intro {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    background: var(--graphite);
+    animation: arrival 560ms var(--ease-out) both;
   }
   /* The top row and the hints keep their height; only the page between
      them gives way when its content is taller. */

@@ -10,7 +10,11 @@
   import IconDeviceDesktop from "@tabler/icons-svelte/icons/device-desktop";
   import WindowControls from "$lib/components/WindowControls.svelte";
   import Avatar from "$lib/console/Avatar.svelte";
+  import IconPencil from "@tabler/icons-svelte/icons/pencil";
+  import EmptyState from "$lib/console/EmptyState.svelte";
+  import IconButton from "$lib/console/IconButton.svelte";
   import PortraitRail from "$lib/console/PortraitRail.svelte";
+  import ProfileCard from "$lib/console/ProfileCard.svelte";
   import Timeline from "$lib/console/Timeline.svelte";
   import Bar from "$lib/console/Bar.svelte";
   import Button from "$lib/console/Button.svelte";
@@ -196,8 +200,23 @@
               onchoose={(id) =>
                 notify("Portrait selected", portraits.find((item) => item.id === id)!.label)}
             >
-              {#snippet portrait(id)}<Avatar name={id} color={id} size={132} />{/snippet}
+              {#snippet portrait(id)}<Avatar name={id} color={id} size={202} />{/snippet}
             </PortraitRail>
+            <div class="ps-section">Profile</div>
+            <div class="profile-parts">
+              <ProfileCard label="Games" value="116" onclick={() => notify("Games", "Opened")}>
+                <span>Pictures or numbers</span>
+              </ProfileCard>
+              <IconButton label="Edit Profile" onclick={() => notify("Edit Profile", "Opened")}>
+                {#snippet icon()}<IconPencil size={24} stroke={1.8} />{/snippet}
+              </IconButton>
+            </div>
+            <EmptyState
+              title="Nothing shared yet"
+              text="What you share will appear here."
+              action="Go to Media Gallery"
+              onclick={() => notify("Media Gallery", "Opened")}
+            />
             <div class="ps-section">Timeline</div>
             <Timeline label="Activities" items={activities} />
             <div class="ps-section">Adjust 3D Audio Profile</div>
@@ -452,5 +471,11 @@
     font-size: 13px;
     padding-bottom: 6px;
     border-bottom: 2px solid rgba(255, 255, 255, 0.7);
+  }
+  .profile-parts {
+    display: flex;
+    align-items: flex-start;
+    gap: 40px;
+    padding: 6px var(--ps-inset) 16px;
   }
 </style>

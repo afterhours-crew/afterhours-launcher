@@ -11,7 +11,7 @@ export const ID = "nfs16";
 export type Section = "garage" | "profile" | "world" | "mods" | "server" | "logs" | "files";
 
 /** Driver's pages; the first is where Driver opens. */
-export const PROFILE_PAGES = ["overview", "cars", "story", "save-data", "edit-driver"] as const;
+export const PROFILE_PAGES = ["overview", "cars", "story", "save-data"] as const;
 export type ProfileSection = (typeof PROFILE_PAGES)[number];
 
 /** Logs' pages; the first is where Logs opens. */
@@ -23,7 +23,6 @@ export const PAGE_LABELS: Record<ProfileSection | LogsSection, string> = {
   cars: "Cars",
   story: "Story",
   "save-data": "Save data",
-  "edit-driver": "Launcher profile",
   sessions: "Sessions",
   viewer: "Log viewer",
   connections: "Connections",
