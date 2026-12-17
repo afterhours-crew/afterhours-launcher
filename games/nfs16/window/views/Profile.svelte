@@ -8,18 +8,18 @@
   import { go, openPage } from "../nav";
   import type { ProfileSection } from "../nav";
   import { session } from "../state/session.svelte";
+  import { router } from "$lib/state/router.svelte";
   import Cars from "./profile/Cars.svelte";
-  import EditDriver from "./profile/EditDriver.svelte";
   import Overview from "./profile/Overview.svelte";
   import SaveData from "./profile/SaveData.svelte";
   import Story from "./profile/Story.svelte";
 
   // The game's Driver section: the profile from the save (G1b), Cars (H2),
-  // Story, Save data (H3) and Edit driver (H4) as tabs, each with its own
-  // address (#/profile/<section>). All but Story and Edit driver read the
-  // server's `profile --json`, so without the `profile` capability Cars and
-  // Save data rest and Overview gives one note. Edit driver's launcher-only
-  // picture works regardless.
+  // Story and Save data (H3) as tabs, each with its own address
+  // (#/profile/<section>). All but Story read the server's `profile --json`,
+  // so without the `profile` capability Cars and Save data rest and Overview
+  // gives one note. The driver's name and picture are the player's own
+  // (the launcher's profile page); Overview leads there.
   let section = $derived((openPage() ?? "overview") as ProfileSection);
   let ready = $derived(featureReady(session.info?.server, "profile"));
   let load = $derived(records.profile);
@@ -30,7 +30,6 @@
     { id: "cars", label: "Cars", disabled: !ready },
     { id: "story", label: "Story" },
     { id: "save-data", label: "Save Data", disabled: !ready },
-    { id: "edit-driver", label: "Launcher profile" },
   ]);
 
   $effect(() => {
@@ -51,19 +50,17 @@
   <div class="pane" bind:this={pane}>
     {#key section}
       <div class="ps-enter">
-        {#if section === "edit-driver"}
-          <EditDriver />
-        {:else if section === "story"}
+        {#if section === "story"}
           <Story />
         {:else if !ready}
           <Notice
             >Coming in a future update: your driver, cars and save data, read from your save.</Notice
           >
           <Row
-            label="Launcher profile"
-            description="Open the profile for this driver."
+            label="Your Profile"
+            description="Your name and picture, shared by every game."
             chevron
-            onclick={() => go("profile", "edit-driver")}
+            onclick={() => router.go("player")}
           />
         {:else if section === "save-data"}
           <SaveData />

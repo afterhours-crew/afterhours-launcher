@@ -26,7 +26,7 @@ describe("this game's page", () => {
 
   it("gives Driver and Logs their pages, each opening on its first", () => {
     const pages = (id: string) => SECTIONS.find((s) => s.id === id)?.subs?.map((p) => p.id);
-    expect(pages("profile")).toEqual(["overview", "cars", "story", "save-data", "edit-driver"]);
+    expect(pages("profile")).toEqual(["overview", "cars", "story", "save-data"]);
     expect(pages("logs")).toEqual(["sessions", "viewer", "connections"]);
     expect(pages("world")).toBeUndefined();
   });
@@ -37,7 +37,7 @@ describe("this game's page", () => {
       view: "game",
       game: "nfs16",
       section: "profile",
-      sub: "edit-driver",
+      sub: "overview",
     });
     expect(parseRoute("#/logs/connections", games)).toMatchObject({
       game: "nfs16",

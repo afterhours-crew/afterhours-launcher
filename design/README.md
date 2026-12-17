@@ -19,8 +19,8 @@ first run (H10). The rules, which apply to every screen:
   title is `view-title`, 26px), then body at 16px/1.5 and secondary text
   at 14px in `ink-soft`. No text uses the faint grey; `ink-faint` is for
   disabled controls only.
-- **Sentence case** for labels, titles, buttons and navigation, with little
-  letter-spacing. Only event-type tags are uppercase.
+- **Title case** for rows, tabs, buttons and screen titles, as the console's
+  (`console-kit.md`); sentences stay sentences. Only event-type tags are uppercase.
 - **Say what is coming, the same way everywhere.** Anything planned but not
   usable yet stays in view, marked "Coming in a future update" in the
   `upcoming` violet with a clock icon, never colour alone: the `Upcoming`

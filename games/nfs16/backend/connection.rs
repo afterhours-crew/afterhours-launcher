@@ -1143,7 +1143,8 @@ mod tests {
     /// through its API. Not run by default; start one first, e.g.
     /// `Afterhours.exe --data-dir <D> serve --server-only --api --game-dir <G>`,
     /// then run with `AFTERHOURS_EXE` and `AFTERHOURS_E2E_DATA=<D>` set and
-    /// `--ignored`.
+    /// `--ignored`. Set `AFTERHOURS_E2E_ACCOUNT` for a session started with
+    /// an assigned career instead of the default profile.
     #[test]
     #[ignore = "needs a running server session"]
     fn a_real_session_is_followed_and_stopped_through_its_api() {
@@ -1185,8 +1186,18 @@ mod tests {
             Some(CliResult::Ok { .. })
         ));
         let profile = endpoint.profile(Duration::from_secs(30));
-        let expected =
-            command(super::super::reads::profile_args(&settings, None).unwrap()).unwrap();
+        let expected = if let Ok(id) = std::env::var("AFTERHOURS_E2E_ACCOUNT") {
+            let mut args = cli::global_args(&settings);
+            args.extend(["profile".into(), "--assigned-account".into(), id.clone()]);
+            let result = command(args).unwrap();
+            assert!(
+                matches!(&result, CliResult::Ok { value } if value["account_id"] == id),
+                "{result:?}"
+            );
+            result
+        } else {
+            command(super::super::reads::profile_args(&settings, None).unwrap()).unwrap()
+        };
         match &expected {
             CliResult::Ok { .. } => assert_eq!(profile.as_ref(), Some(&expected)),
             CliResult::Error { .. } => {

@@ -47,7 +47,8 @@
   let version = $derived(
     session.info?.server.pinned_tag?.replace(/^v/, "") ?? session.info?.server.version_line ?? null,
   );
-  let saves = $derived(current(records.profiles)?.accounts.length ?? null);
+  let profiles = $derived(current(records.profiles));
+  let saves = $derived(profiles && !profiles.truncated ? profiles.accounts.length : null);
   let facts = $derived(
     thisPcFacts({
       address,

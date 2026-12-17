@@ -27,7 +27,7 @@
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    margin: 10px 18px;
+    margin: 10px var(--ps-inset);
     padding: 12px 16px;
     border-radius: var(--ps-radius);
     background: rgba(255, 255, 255, 0.05);

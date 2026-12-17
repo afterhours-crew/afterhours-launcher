@@ -56,9 +56,8 @@
 
 <div class="ps-section">Save file</div>
 {#if facts}<InfoRow label="File" value="{facts.file} in {folder}" mono stack />{/if}
-{#if save}
-  <SavedDataActions {save} gameName="Need for Speed" />
-{:else if !session.settings.server}
+<SavedDataActions {save} gameName="Need for Speed" />
+{#if !save && !session.settings.server}
   <Row
     label="Open Data Folder"
     description="The folder your server keeps its saves in."

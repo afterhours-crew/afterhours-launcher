@@ -51,5 +51,5 @@
   bind:this={input}
   onchange={importImage}
 />
-<Button label="Choose image" disabled={busy} onclick={() => input.click()} />
+<Button label="Choose an Image" onclick={() => !busy && input.click()} />
 {#if error}<Notice kind="warn">{error}</Notice>{/if}

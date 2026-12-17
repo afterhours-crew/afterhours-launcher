@@ -434,6 +434,7 @@ pub fn reach(endpoint: &Endpoint, wait: Duration) -> Reach {
         .ok()
         .filter(|r| r.status == 200)
         .and_then(|r| serde_json::from_slice::<serde_json::Value>(&r.body).ok())
+        .filter(|list| list["truncated"] != true)
         .and_then(|list| list["accounts"].as_array().map(|a| a.len() as u32));
     Reach::Online {
         version,
@@ -1137,8 +1138,7 @@ mod tests {
         assert_eq!(servers.entry_for(&other), None);
     }
 
-    #[test]
-    fn a_check_reads_what_the_server_answers() {
+    fn check_with_profiles(profiles: &'static str) -> Reach {
         use std::io::{Read, Write};
         use std::net::TcpListener;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1154,7 +1154,7 @@ mod tests {
                 } else if text.starts_with("GET /v1/status") {
                     r#"{"version":1,"session":{"state":"ready","game_running":true}}"#
                 } else {
-                    r#"{"version":1,"accounts":[{"account_id":"a"},{"account_id":"b"}]}"#
+                    profiles
                 };
                 let answer = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -1170,6 +1170,20 @@ mod tests {
         .unwrap();
         let reach = reach(&endpoint, Duration::from_secs(5));
         server.join().unwrap();
+        reach
+    }
+
+    #[test]
+    fn a_partial_profile_list_does_not_give_a_driver_count() {
+        let reach = check_with_profiles(r#"{"version":1,"accounts":[],"truncated":true}"#);
+        assert!(matches!(reach, Reach::Online { saves: None, .. }));
+    }
+
+    #[test]
+    fn a_check_reads_what_the_server_answers() {
+        let reach = check_with_profiles(
+            r#"{"version":1,"accounts":[{"account_id":"a"},{"account_id":"b"}]}"#,
+        );
         match reach {
             Reach::Online {
                 version,

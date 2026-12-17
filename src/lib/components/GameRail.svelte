@@ -42,7 +42,7 @@
   /** An unselected tile's side and the gap between tiles. */
   const SIDE = 167;
   const GAP = 11;
-  const END_LABELS: Record<RailEnd, string> = { add: "Add a game", settings: "Settings" };
+  const END_LABELS: Record<RailEnd, string> = { add: "Add a Game", settings: "Settings" };
 
   let tiles: HTMLButtonElement[] = $state([]);
   let count = $derived(games.length + ends.length);

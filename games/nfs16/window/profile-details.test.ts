@@ -22,13 +22,13 @@ it.each([null, remote])("reports the selected source's actual file and last save
   session.settings = { ...initial, data_dir: folder, server };
   records.profile = { kind: "ready", value: SAMPLE_PROFILE };
   expect(game.profileDetails).toEqual([
-    ...(server ? [{ label: "Save host", value: server.url }] : []),
+    ...(server ? [{ label: "Save Host", value: server.url }] : []),
     {
-      label: server ? "Save file on server" : "Save file",
+      label: server ? "Save File on Server" : "Save File",
       value: SAMPLE_PROFILE.save.path,
       path: true,
     },
-    { label: "Last saved", value: formatSaved(SAMPLE_PROFILE.save.updated_at_utc!, new Date()) },
+    { label: "Last Saved", value: formatSaved(SAMPLE_PROFILE.save.updated_at_utc!, new Date()) },
   ]);
 });
 
@@ -36,13 +36,13 @@ it.each([null, remote])("reports the selected source's actual file and last save
 it("reports the local folder only for this PC when a save file is unavailable", () => {
   records.profile = { kind: "idle" };
   session.settings = { ...initial, data_dir: null, server: null };
-  expect(game.profileDetails).toEqual([{ label: "Save location", value: "Unavailable" }]);
+  expect(game.profileDetails).toEqual([{ label: "Save Location", value: "Unavailable" }]);
   session.settings = { ...initial, data_dir: folder, server: null };
-  expect(game.profileDetails).toEqual([{ label: "Save data folder", value: folder, path: true }]);
+  expect(game.profileDetails).toEqual([{ label: "Save Data Folder", value: folder, path: true }]);
   session.settings = { ...initial, data_dir: folder, server: remote };
   expect(game.profileDetails).toEqual([
-    { label: "Save host", value: remote.url },
-    { label: "Save location", value: "Managed by the server" },
+    { label: "Save Host", value: remote.url },
+    { label: "Save Location", value: "Managed by the server" },
   ]);
 });
 
@@ -53,7 +53,7 @@ it("keeps local save management distinct from the game's own driver page", () =>
   expect(game.savedData?.name).toBe(SAMPLE_PROFILE.identity?.display_name);
   expect(game.savedData?.readOnly).toMatch(/update/i);
   expect(game.profileLinks).toContainEqual({
-    label: "Open driver profile",
+    label: "Driver Profile",
     section: "profile",
     sub: "overview",
   });

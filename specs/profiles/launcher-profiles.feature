@@ -12,8 +12,8 @@ Feature: Local launcher profiles
   Scenario: Create the first profile and resume it on the next launch
     Given the launcher has no local profiles
     When the player opens it
-    Then the welcome screen offers Create profile before the player reaches Home
-    When the player chooses a picture, enters a name and confirms Create profile
+    Then the welcome screen offers Create Profile before the player reaches Home
+    When the player chooses a picture, enters a name and confirms Create Profile
     Then Home opens with that name and picture as the active profile
     And starting the launcher again opens Home with the same profile
 
@@ -53,9 +53,11 @@ Feature: Local launcher profiles
     When the player opens Games on their profile
     Then the page lists A and B with each game's own name and details
     And game C is absent
-    And an added game that supplies no details shows Save location as Unavailable
+    And an added game that supplies no details shows Save Location as Unavailable
 
   # Evidence [CONSTRUCTED, OBSERVED]: Owner decision and 0.6.2 branch build cdbd1ef, 2026-12-12.
+  # Edit Profile and Switch Profile as icons beside the tabs follow the console's profile page
+  # (design/console-kit.md, Portraits and activities).
   # In the browser fixture the avatar was beside the clock; click and Up then Enter both opened Overview.
   @GUI-PRO-005
   Scenario: The top-right avatar opens the active profile's Overview
@@ -63,16 +65,19 @@ Feature: Local launcher profiles
     When the player opens Home
     Then its avatar sits at the top right immediately to the left of the clock
     When the player clicks the avatar or reaches it with the directional controls and selects it
-    Then Overview opens with the active name and picture, game count, Edit profile and Switch profile
+    Then Overview opens with the active name and picture, game count, Edit Profile and Switch Profile
     And Back returns to Home
+    When the player opens the avatar from a game's page instead
+    Then Back returns to that game's page
 
   # Evidence [CONSTRUCTED]: Profiles.svelte, PortraitRail.svelte and src/app.css implement
   # highlight, confirmation and the launcher's reduced-motion preference.
   @GUI-PRO-006
   Scenario: Browsing portraits keeps the active identity until a choice is confirmed
-    Given two profiles exist and the player opens Switch profile
+    Given two profiles exist and the player opens Switch Profile
     When the player moves the highlight from the active portrait to the other portrait
     Then the highlighted portrait is centred and enlarged while the original profile remains active
+    And pressing on past the last portrait keeps the highlight on it
     And with reduced motion enabled the same highlight moves into place without animation
     When the player confirms the other portrait
     Then the launcher reopens with the chosen profile active
@@ -82,12 +87,12 @@ Feature: Local launcher profiles
   # trims the name and keeps an edited profile's ID and the existing active selection.
   @GUI-PRO-007
   Scenario: Renaming affects only the saved identity
-    Given the player opens Edit profile for an existing identity
+    Given the player opens Edit Profile for an existing identity
     When the player changes its name and backs out before saving
     Then the saved name is unchanged
     When the player saves a valid name with spaces at its ends
     Then that identity shows its trimmed name with the same games and saves
-    And editing an inactive profile keeps the current profile active
+    And editing an inactive profile keeps the current profile active and returns to the chooser
     And an empty name, an all-space name or a name longer than 32 characters cannot be saved
 
   # Evidence [CONSTRUCTED]: AvatarPicker.svelte and Profiles.svelte keep picture changes
@@ -109,6 +114,7 @@ Feature: Local launcher profiles
     When the player tries to activate the other profile
     Then the launcher gives a reason and keeps the original profile active
     And the player can retry the switch when that work has finished
+    And a local server that was stopped for the switch runs again
 
     Examples:
       | work                                  |
@@ -145,10 +151,10 @@ Feature: Local launcher profiles
 
     Examples:
       | source                                             | location                                       |
-      | this PC reports a save file                        | Save file with the full reported path          |
-      | this PC has a data folder but reports no save file | Save data folder with the effective folder     |
-      | this PC reports neither a file nor a folder        | Save location as Unavailable                   |
-      | the selected remote server reports a save file     | its host and Save file on server with its path |
+      | this PC reports a save file                        | Save File with the full reported path          |
+      | this PC has a data folder but reports no save file | Save Data Folder with the effective folder     |
+      | this PC reports neither a file nor a folder        | Save Location as Unavailable                   |
+      | the selected remote server reports a save file     | its host and Save File on Server with its path |
       | the selected remote server reports no save file    | its host and Managed by the server             |
 
   # Evidence [CONSTRUCTED]: PlayerProfile.svelte routes the empty Games tab to AddGame.
@@ -156,8 +162,8 @@ Feature: Local launcher profiles
   Scenario: An empty library offers the game's usual setup path
     Given the active profile has added no games
     When the player opens its Games tab
-    Then the page says no games have been added to this profile and offers Add a game
-    When the player selects Add a game
+    Then the page says no games have been added to this profile and offers Add a Game
+    When the player selects Add a Game
     Then the launcher opens the list of supported games
 
   # Evidence [CONSTRUCTED]: Owner's multi-game API requirement, 2026-12-12.
@@ -167,6 +173,7 @@ Feature: Local launcher profiles
     Given an active launcher profile
     When a game reads the active identity in its window or its native module
     Then it receives the active profile's ID, name, preset and optional custom picture
+    And its screens draw the same portrait as the launcher's own
     And a saved rename keeps the same ID and is visible on the next read
     When Need for Speed sets up or starts the local game
     Then the driver uses the current name within 16 UTF-16 units and 32 UTF-8 bytes
@@ -212,7 +219,7 @@ Feature: Local launcher profiles
     Given the active profile has a local career and its game supports file management
     When the player opens the save folder or saves a copy to a chosen folder
     Then the game opens the career's containing folder or reports the separate saved copy
-    When the player chooses Reset progress
+    When the player chooses Reset Progress
     Then a confirmation names the profile and game and Cancel keeps the save
     When the player confirms Reset
     Then the game resets this career and reports the location of its recovery copy

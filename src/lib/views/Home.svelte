@@ -129,7 +129,7 @@
   {:else}
     <section
       class="info ah-on-art"
-      aria-label={game?.name ?? (end === "settings" ? "Settings" : "Add a game")}
+      aria-label={game?.name ?? (end === "settings" ? "Settings" : "Add a Game")}
     >
       {#if game}
         <h1>{game.name}</h1>
@@ -145,7 +145,7 @@
         <h1>Settings</h1>
         <p class="body">{SETTINGS_LINE}</p>
       {:else}
-        <h1>{games.length === 0 ? EMPTY_HOME.title : "Add a game"}</h1>
+        <h1>{games.length === 0 ? EMPTY_HOME.title : "Add a Game"}</h1>
         <p class="body">{EMPTY_HOME.body}</p>
       {/if}
     </section>

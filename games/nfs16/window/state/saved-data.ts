@@ -20,9 +20,19 @@ export function driverSave(): GameSaveData | null {
       ? "Close the game to manage this career."
       : null;
 
+  // A copy or a replacement needs the save to itself, so the server stops an
+  // idle host of this launcher for it. Host again, whether it worked or not.
   async function manage(action: "open" | "copy" | "restore" | "reset", destination?: string) {
     if (!inTauri) throw new Error("Open the desktop launcher to manage save files.");
-    return api.manageSave(action, account, file, generation, destination);
+    const state = session.status?.state;
+    const hosting = action !== "open" && isLive(state);
+    if (hosting && state !== "ready")
+      throw new Error("Your server is starting or stopping. Try again in a moment.");
+    try {
+      return await api.manageSave(action, account, file, generation, destination);
+    } finally {
+      if (hosting) void session.resumeHost().catch(() => {});
+    }
   }
 
   return {

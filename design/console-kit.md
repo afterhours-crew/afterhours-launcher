@@ -42,27 +42,31 @@ marked below as _assumed_.
 
 ## Components
 
-| Component     | Looks                                                                                     | Behaves                                                                                |
-| ------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `Row`         | 20 px label, optional 14 px grey description, grey value right, thin divider              | Cross opens or runs it                                                                 |
-| `PictureRow`  | Small square picture, the name, one grey line under it; no card; two to a row             | Cross opens or runs it                                                                 |
-| `SwitchRow`   | Row with a small pill switch; off: outline, knob left; on: blue, knob right (_assumed_)   | Cross flips it; dim when it cannot be chosen                                           |
-| `CheckRow`    | Square box, ✓ when checked (_assumed_ blue fill)                                          | Cross flips it                                                                         |
-| `OptionList`  | Rows; the chosen one has ✓ at its left                                                    | Cross chooses; one at a time                                                           |
-| `Select`      | Row showing the current value                                                             | Cross opens a popup list beside it, ✓ on the current value; Cross picks, Circle closes |
-| `Slider`      | Row with a thin track, filled part and round knob                                         | Left/right step the value while highlighted                                            |
-| `TextField`   | Row showing the text, or dots for a password                                              | Cross opens the on-screen keyboard; typing on a real keyboard works too                |
-| `Keyboard`    | Dark panel: text box, 10-column keys, Shift, ABC / @#:, space, delete, Done               | Arrows move over keys, Cross types; Done or Circle closes                              |
-| `SideMenu`    | Categories, dim unless open; focus: filled box                                            | Highlighting a category shows its page beside it                                       |
-| `Button`      | Rounded, translucent; highlighted: white with dark text (_assumed_)                       | Cross presses it                                                                       |
-| `ChoiceCards` | Large cards with icon, label, ✓ when chosen, details under the highlighted one            | Cross chooses                                                                          |
-| `Dialog`      | Centred dark panel, title, text, buttons                                                  | Traps the highlight; Circle cancels                                                    |
-| `OptionsMenu` | Panel sliding in from the right with rows                                                 | Opens with Options; Circle closes                                                      |
-| `.ps-side`    | The right-edge panel's shell (the Options menu, a mod's details), with `.ps-scrim.light`  | Slides in from the right; Circle or a click beside it closes                           |
-| `Progress`    | Centred panel with steps and a line of text, "◯ Cancel" under it                          | Circle cancels                                                                         |
-| `Bar`         | Thin track that fills from the left; a light travels along it while the size is not known | Read out as progress; no keys                                                          |
-| `Toast`       | Small card at the top right                                                               | Goes away by itself                                                                    |
-| `Hints`       | Button glyph and label, bottom right                                                      | Each hint is also a mouse button                                                       |
+| Component      | Looks                                                                                     | Behaves                                                                                |
+| -------------- | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `Row`          | 20 px label, optional 14 px grey description, grey value right, thin divider              | Cross opens or runs it                                                                 |
+| `PortraitRail` | Round portraits in a row, the highlighted one in the middle and larger, its name under it | Left and right walk the row and stop at its ends; Cross chooses                        |
+| `IconButton`   | Icon at the right of a page's tabs; highlighted: light disc, its name under it            | Cross presses it                                                                       |
+| `ProfileCard`  | Flat dark card: pictures or numbers, then what and how many                               | Cross opens it                                                                         |
+| `EmptyState`   | Title, one grey line and a button in the middle of an empty page                          | Cross presses the button                                                               |
+| `PictureRow`   | Small square picture, the name, one grey line under it; no card; two to a row             | Cross opens or runs it                                                                 |
+| `SwitchRow`    | Row with a small pill switch; off: outline, knob left; on: blue, knob right (_assumed_)   | Cross flips it; dim when it cannot be chosen                                           |
+| `CheckRow`     | Square box, ✓ when checked (_assumed_ blue fill)                                          | Cross flips it                                                                         |
+| `OptionList`   | Rows; the chosen one has ✓ at its left                                                    | Cross chooses; one at a time                                                           |
+| `Select`       | Row showing the current value                                                             | Cross opens a popup list beside it, ✓ on the current value; Cross picks, Circle closes |
+| `Slider`       | Row with a thin track, filled part and round knob                                         | Left/right step the value while highlighted                                            |
+| `TextField`    | Row showing the text, or dots for a password                                              | Cross opens the on-screen keyboard; typing on a real keyboard works too                |
+| `Keyboard`     | Dark panel: text box, 10-column keys, Shift, ABC / @#:, space, delete, Done               | Arrows move over keys, Cross types; Done or Circle closes                              |
+| `SideMenu`     | Categories, dim unless open; focus: filled box                                            | Highlighting a category shows its page beside it                                       |
+| `Button`       | Rounded, translucent; highlighted: white with dark text (_assumed_)                       | Cross presses it                                                                       |
+| `ChoiceCards`  | Large cards with icon, label, ✓ when chosen, details under the highlighted one            | Cross chooses                                                                          |
+| `Dialog`       | Centred dark panel, title, text, buttons                                                  | Traps the highlight; Circle cancels                                                    |
+| `OptionsMenu`  | Panel sliding in from the right with rows                                                 | Opens with Options; Circle closes                                                      |
+| `.ps-side`     | The right-edge panel's shell (the Options menu, a mod's details), with `.ps-scrim.light`  | Slides in from the right; Circle or a click beside it closes                           |
+| `Progress`     | Centred panel with steps and a line of text, "◯ Cancel" under it                          | Circle cancels                                                                         |
+| `Bar`          | Thin track that fills from the left; a light travels along it while the size is not known | Read out as progress; no keys                                                          |
+| `Toast`        | Small card at the top right                                                               | Goes away by itself                                                                    |
+| `Hints`        | Button glyph and label, bottom right                                                      | Each hint is also a mouse button                                                       |
 
 ## Motion and sound (measured)
 
@@ -92,19 +96,43 @@ is nothing further in that direction.
 
 ## Portraits and activities
 
+Measured on 2026-12-17 from two frames of the console and scaled to 1280 × 720:
+the [user screen](https://www.howtogeek.com/everything-you-need-to-know-about-ps5-user-accounts/)
+(1920 × 1080) and a [profile page](https://www.pushsquare.com/news/2023/11/part-of-your-ps5-profile-is-now-pretty-much-useless)
+(1280 × 720).
+
+| What                   | Console at 1280 × 720                                                                |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| User screen            | Title 36 px with its middle at y 110, one grey line at 163, portraits' middle at 365 |
+| Highlighted portrait   | 202 px across, ring 2 px; its name under it                                          |
+| Other portraits        | 147 px across (0.73), 245 px from the highlighted one, then 219 px apart             |
+| Add User               | First in the row; "Logged In" in small type under a user who is                      |
+| On-screen Back or Edit | None: the buttons along the bottom are the actions                                   |
+| Profile header         | Portrait 106 px at x 115; name 30 px at x 243; a grey line under it                  |
+| Profile tabs and icons | Words start at x 115, middle at y 236; icons 79 px apart at the right end of the row |
+| Highlighted icon       | Light disc behind it, its name under it                                              |
+| Overview               | Flat dark cards, 246 × 300, 23 px apart; what it is and how many at the bottom       |
+| Nothing there yet      | Title and grey line in the middle, one button under them                             |
+
 `Avatar` displays a local picture or draws a circular identicon from a seed and a palette colour.
-`AvatarPicker` opens the system file picker and returns a square PNG thumbnail. `PortraitRail`
-accepts keyed items, a portrait snippet, a highlighted ID and a confirmation callback.
-Directional focus moves the highlighted portrait to the center. A press confirms it.
+A launcher profile's preset uses its key for both, on every screen; a game takes the same two
+values (`driverPortrait` in the NFS module), never the player's name, or it would draw a
+different picture. `AvatarPicker` opens the system file picker and returns a square PNG thumbnail.
+
+`PortraitRail` accepts keyed items, a portrait snippet (202 px), a highlighted ID and a
+confirmation callback. Left and right stay in the row (`data-nav-row`); a press confirms.
 The launcher uses the same rail for its profile chooser and its picture choices.
-The portrait proportions and travel follow the [PS5 user chooser](https://www.youtube.com/watch?v=7TBPrYJDoDE&t=83s).
+
+`IconButton`, `ProfileCard` and `EmptyState` are the profile page's icons, Overview cards and
+empty page. The tabs and the icons share one `data-nav-bar`: left and right walk all of it, Down
+from any of it reaches the page, and Up from the page returns to the open tab. The console counts
+trophies on the first card; a game's own numbers stand there.
+
+Labels on rows, tabs and buttons are in title case, as the console's are ("Edit Profile",
+"Reset Progress"); sentences stay sentences.
 
 `Timeline` takes ordered items with IDs, labels, status text, completion and current-step
 markers. Its rows take keyboard or controller focus for reading. A screen can request
 initial focus on the current step. The game supplies its status words. The vertical order
 draws on the [PlayStation Game Help layout](https://blog.playstation.com/2023/09/13/ps5-update-rolls-out-globally-with-new-accessibility-audio-and-social-feature-enhancements/).
-The portrait rail and timeline can be tried under Choices in the component kit.
-
-The player page uses a portrait header and the kit's Overview and Games tabs. The Games
-tab groups each title with its save information, adapting the console's per-game activity
-list. [PS5 profile and Games tab reference](https://www.tomsguide.com/how-to/how-to-show-play-time-on-ps5)
+All of these can be tried under Choices in the component kit.

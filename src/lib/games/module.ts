@@ -181,6 +181,9 @@ export interface GameModule {
   /** Release resources owned by the active player before switching profiles. */
   beforeProfileSwitch?: () => Promise<void>;
 
+  /** The switch did not happen: take back into use what it released. */
+  resumeProfile?: () => Promise<void>;
+
   /** Called once when the window opens: load what the game needs. */
   start: () => void | Promise<void>;
   /** The game bundles a server the launcher's updater has to respect. */

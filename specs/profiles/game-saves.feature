@@ -41,6 +41,7 @@ Feature: A launcher profile's game save
     When the player confirms Reset or Restore
     Then the launcher can request an idle stop and wait for writer release
     And the game checks the save's identity and revision again before replacing it
+    And that server runs again afterwards, whether the change was made or refused
     When another player is active, the host is shared or foreign, or stopping fails
     Then the player sees the reason and can retry after it is resolved
     And an older confirmation cannot overwrite newer progress
