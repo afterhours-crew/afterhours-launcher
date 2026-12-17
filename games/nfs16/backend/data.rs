@@ -566,7 +566,11 @@ fn save_reply(
             (1, "This copy has missing or invalid Entitlements data. Choose another copy.") => {
                 "invalid entitlements"
             }
-            (1, "The career or its copy changed. Refresh before confirming.") => {
+            (1, "This copy has invalid inventory or garage data. Choose another copy.") => {
+                "invalid inventory or garage"
+            }
+            (1, "The career changed. Refresh it before confirming.")
+            | (1, "The career or its copy changed. Refresh before confirming.") => {
                 "stale confirmation"
             }
             (1, _) => "refused",
@@ -663,6 +667,16 @@ mod tests {
                 1,
                 "This copy has missing or invalid Speedwall data. Choose another copy.",
                 "invalid speedwall",
+            ),
+            (
+                1,
+                "This copy has invalid inventory or garage data. Choose another copy.",
+                "invalid inventory or garage",
+            ),
+            (
+                1,
+                "The career changed. Refresh it before confirming.",
+                "stale confirmation",
             ),
             (5, private, "command failed"),
         ] {

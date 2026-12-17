@@ -34,6 +34,19 @@ fn summary(s: &Value, version: Option<&str>) -> Value {
     for level in ["error", "warn", "info", "debug", "trace", "other"] {
         result["server_log_levels"][level] = json!(s["server_log"]["levels"][level].as_u64());
     }
+    // Only the supervisor can distinguish a server exit from cancellation.
+    // The game has its own receipt. Keep the supervisor's free text local.
+    if s["state"] == "failed" {
+        match s["message"].as_str() {
+            Some("Local server exited during startup.") => {
+                result["failure"] = json!("server-startup-exit")
+            }
+            Some("Local server exited unexpectedly.") => {
+                result["failure"] = json!("server-unexpected-exit")
+            }
+            _ => {}
+        }
+    }
     result
 }
 /// Only emit timestamp, severity and recognized event classes. A server can
@@ -554,6 +567,13 @@ fn selected_evidence(
             logs.push((name, entry.path()));
         }
     }
+    if matches!(run["action"].as_str(), Some("start" | "serve"))
+        && !logs.iter().any(|(name, _)| name == "server.stderr.log")
+    {
+        report
+            .missing
+            .push("server.stderr.log: not recorded".into());
+    }
     // The export budget can be smaller than the retained logs. Keep the
     // current server files first, followed by the game and newest rotations.
     logs.sort_unstable_by(|a, b| b.0.cmp(&a.0));
@@ -792,6 +812,56 @@ mod tests {
                     .all(|(_, bytes)| !String::from_utf8_lossy(bytes).contains("secret"))
             );
         }
+    }
+
+    // Spec: GUI-RUN-002, GUI-RUN-003 (selected session without a game receipt)
+    #[test]
+    fn report_server_exits_without_inventing_a_game_exit() {
+        let home = tempfile::tempdir().unwrap();
+        for (message, cause) in [
+            ("Local server exited during startup.", "server-startup-exit"),
+            (
+                "Local server exited unexpectedly.",
+                "server-unexpected-exit",
+            ),
+        ] {
+            let run = json!({"id":"chosen","state":"failed","action":"serve","message":message});
+            assert_eq!(summary(&run, None)["failure"], cause);
+            let (_, evidence) =
+                selected_evidence(home.path(), "chosen", &run, None, false).unwrap();
+            let manifest: Value = serde_json::from_slice(&evidence.files[0].1).unwrap();
+            assert_eq!(manifest["failure"], cause);
+            assert_eq!(manifest["game_exit"], "game-outcome-unknown");
+            assert!(!manifest.to_string().contains(message));
+            let finished = json!({"state":"finished","message":message});
+            assert!(summary(&finished, None)["failure"].is_null());
+        }
+        let stopped =
+            json!({"state":"failed","message":"Server exited or was stopped before readiness."});
+        assert_ne!(summary(&stopped, None)["failure"], "server-startup-exit");
+    }
+
+    // Spec: GUI-RUN-002 (a failed launch before server logging starts)
+    #[test]
+    fn report_the_missing_server_timeline_without_exporting_preparation_logs() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path();
+        std::fs::write(folder.join("prepare.stderr.log"), "private").unwrap();
+        let export = |action, state| {
+            let run = json!({"id":"chosen","state":state,"action":action,"message":"private"});
+            selected_evidence(folder, "chosen", &run, None, false)
+                .unwrap()
+                .1
+        };
+        for action in ["start", "serve"] {
+            let report = export(action, "failed");
+            assert_eq!(report.missing, ["server.stderr.log: not recorded"]);
+            assert_eq!(report.files.len(), 1);
+            assert!(!String::from_utf8_lossy(&report.files[0].1).contains("private"));
+        }
+        assert!(export("setup", "finished").missing.is_empty());
+        std::fs::write(folder.join("server.stderr.log"), "ready").unwrap();
+        assert!(export("serve", "failed").missing.is_empty());
     }
 
     // Spec: GUI-RUN-002
